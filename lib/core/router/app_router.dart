@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../database/app_database.dart';
 import '../constants/app_colors.dart';
 import '../session/session_controller.dart';
 import 'route_guard.dart';
@@ -10,20 +9,21 @@ import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/dashboard/presentation/interfaces_traffic_screen.dart';
 import '../../features/subscribers/presentation/subscribers_screen.dart';
 import '../../features/subscribers/presentation/card_inquiry_screen.dart';
-import '../../features/vouchers/presentation/template_gallery_screen.dart';
-import '../../features/vouchers/presentation/template_editor_screen.dart';
 import '../../features/vouchers/presentation/pdf_archive_screen.dart';
 import '../../features/hotspot/presentation/hotspot_screen.dart';
 import '../../features/vouchers/presentation/voucher_generator_screen.dart';
-import '../../features/cards_hub/presentation/cards_hub_screen.dart';
 import '../../features/vouchers/presentation/print_preview_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
-import '../../features/settings/presentation/more_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/userman/presentation/userman_screen.dart';
 import '../../features/userman/presentation/um_diagnostic_screen.dart';
 import '../../features/routers/presentation/routers_screen.dart';
 import '../../features/telegram_bot/presentation/telegram_settings_screen.dart';
+import '../../features/access_points/presentation/ap_devices_screen.dart';
+import '../../features/backup/presentation/backup_screen.dart';
+import '../../features/topology/presentation/network_topology_screen.dart';
+import '../../features/settings/presentation/wireguard_helper_screen.dart';
+import '../../features/hotspot/presentation/hotspot_login_preview_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = ref.watch(sessionRefreshNotifierProvider);
@@ -55,25 +55,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RouterLoginScreen(),
       ),
 
-      // واجهات شريط التنقل السفلي الرئيسي (5 تبويبات)
+      // واجهات شريط التنقل السفلي الرئيسي (4 تبويبات)
       ShellRoute(
         builder: (context, state, child) => MainShellNavigation(child: child),
         routes: [
           GoRoute(
             path: '/dashboard',
             builder: (context, state) => const DashboardScreen(),
-          ),
-          GoRoute(
-            path: '/subscribers',
-            builder: (context, state) => const SubscribersScreen(),
-          ),
-          GoRoute(
-            path: '/hotspot',
-            builder: (context, state) => const HotspotScreen(),
-          ),
-          GoRoute(
-            path: '/vouchers',
-            builder: (context, state) => const CardsHubScreen(),
           ),
           GoRoute(
             path: '/reports',
@@ -87,20 +75,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/routers',
             builder: (context, state) => const RoutersScreen(),
           ),
-          GoRoute(
-            path: '/more',
-            builder: (context, state) => const MoreScreen(),
-          ),
         ],
       ),
 
       // مسارات الشاشات الفرعية والخدمات
       GoRoute(
+        path: '/vouchers',
+        redirect: (context, state) => '/vouchers/generate?isUserManager=true',
+      ),
+      GoRoute(
+        path: '/more',
+        redirect: (context, state) => '/dashboard',
+      ),
+      GoRoute(
         path: '/vouchers/generate',
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
           final isUm = (extra?['isUserManager'] as bool?) ??
-              (state.uri.queryParameters['isUserManager'] == 'true');
+              (state.uri.queryParameters['isUserManager'] != 'false');
           final profile = (extra?['profile'] as String?) ??
               state.uri.queryParameters['profile'];
           return VoucherGeneratorScreen(
@@ -108,6 +100,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             initialProfile: profile,
           );
         },
+      ),
+      GoRoute(
+        path: '/subscribers',
+        builder: (context, state) => const SubscribersScreen(),
+      ),
+      GoRoute(
+        path: '/hotspot',
+        builder: (context, state) => const HotspotScreen(),
       ),
       GoRoute(
         path: '/card-inquiry',
@@ -121,12 +121,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/userman/print',
-        builder: (context, state) {
-          final profile = state.uri.queryParameters['profile'];
-          return VoucherGeneratorScreen(
-            initialIsUserManager: true,
-            initialProfile: profile,
-          );
+        redirect: (context, state) {
+          final profile = state.uri.queryParameters['profile'] ?? '';
+          return '/vouchers/generate?isUserManager=true&profile=$profile';
         },
       ),
       GoRoute(
@@ -142,23 +139,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const TelegramSettingsScreen(),
       ),
       GoRoute(
-        path: '/routers',
-        builder: (context, state) => const RoutersScreen(),
-      ),
-      GoRoute(
         path: '/interfaces',
         builder: (context, state) => const InterfacesTrafficScreen(),
       ),
       GoRoute(
+        path: '/access-points',
+        builder: (context, state) => const ApDevicesScreen(),
+      ),
+      GoRoute(
+        path: '/topology',
+        builder: (context, state) => const NetworkTopologyScreen(),
+      ),
+      GoRoute(
+        path: '/backup',
+        builder: (context, state) => const BackupScreen(),
+      ),
+      GoRoute(
+        path: '/wireguard',
+        builder: (context, state) => const WireguardHelperScreen(),
+      ),
+      GoRoute(
+        path: '/hotspot-preview',
+        builder: (context, state) => const HotspotLoginPreviewScreen(),
+      ),
+      GoRoute(
         path: '/templates',
-        builder: (context, state) => const TemplateGalleryScreen(),
+        redirect: (context, state) => '/vouchers/generate?isUserManager=true',
       ),
       GoRoute(
         path: '/template-editor',
-        builder: (context, state) {
-          final template = state.extra as VoucherTemplatesTableData?;
-          return TemplateEditorScreen(template: template);
-        },
+        redirect: (context, state) => '/vouchers/generate?isUserManager=true',
       ),
       GoRoute(
         path: '/pdf-archive',
@@ -192,7 +202,7 @@ class MainShellNavigation extends StatelessWidget {
         foregroundColor: Colors.white,
         shape: const CircleBorder(),
         elevation: 4,
-        onPressed: () => context.push('/vouchers/generate'),
+        onPressed: () => context.push('/vouchers/generate?isUserManager=true'),
         tooltip: 'تصميم وتوليد الكروت',
         child: const Icon(Icons.add_rounded, size: 30),
       ),
@@ -200,7 +210,7 @@ class MainShellNavigation extends StatelessWidget {
       bottomNavigationBar: BottomAppBar(
         shape: const CircularNotchedRectangle(),
         notchMargin: 6,
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         elevation: 8,
         height: 64,
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -259,7 +269,10 @@ class MainShellNavigation extends StatelessWidget {
     String route,
     bool isSelected,
   ) {
-    final color = isSelected ? AppColors.primary : AppColors.textSecondary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = isSelected
+        ? AppColors.primary
+        : (isDark ? Colors.white60 : AppColors.textSecondary);
     return InkWell(
       onTap: () => context.go(route),
       borderRadius: BorderRadius.circular(12),
@@ -274,9 +287,9 @@ class MainShellNavigation extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: color,
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                color: color,
               ),
             ),
           ],

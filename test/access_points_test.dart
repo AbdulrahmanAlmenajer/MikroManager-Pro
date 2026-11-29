@@ -82,34 +82,43 @@ void main() {
 
     test('discoverNeighbors queries /ip/neighbor/print and infers vendors',
         () async {
-      when(() => mockAdapter.executeSentence(['/ip/neighbor/print']))
+      when(() => mockAdapter.executeSentence(any(), commandTimeout: any(named: 'commandTimeout')))
           .thenAnswer(
-        (_) async => RouterOsResponse(
-          isSuccess: true,
-          data: [
-            {
-              'identity': 'NanoStation Loco M5',
-              'address': '192.168.88.25',
-              'mac-address': '00:27:22:11:22:33',
-              'platform': 'Ubiquiti AirMax',
-              'interface': 'ether2',
-            },
-            {
-              'identity': 'RB951G-2HnD',
-              'address': '192.168.88.30',
-              'mac-address': 'D4:CA:6D:44:55:66',
-              'platform': 'MikroTik',
-              'interface': 'ether3',
-            },
-            {
-              'identity': 'CPE510 Pharos',
-              'address': '192.168.88.35',
-              'mac-address': 'E8:DE:27:77:88:99',
-              'platform': '',
-              'interface': 'ether4',
-            },
-          ],
-        ),
+        (invocation) async {
+          final sentence = invocation.positionalArguments.first as List<String>;
+          final cmd = sentence.first;
+          if (cmd == '/ip/neighbor/print') {
+            return RouterOsResponse(
+              isSuccess: true,
+              data: [
+                {
+                  'identity': 'NanoStation Loco M5',
+                  'address': '192.168.88.25',
+                  'mac-address': '00:27:22:11:22:33',
+                  'platform': 'Ubiquiti AirMax',
+                  'interface': 'ether2',
+                },
+                {
+                  'identity': 'RB951G-2HnD',
+                  'address': '192.168.88.30',
+                  'mac-address': 'D4:CA:6D:44:55:66',
+                  'platform': 'MikroTik',
+                  'interface': 'ether3',
+                },
+                {
+                  'identity': 'CPE510 Pharos',
+                  'address': '192.168.88.35',
+                  'mac-address': 'E8:DE:27:77:88:99',
+                  'platform': '',
+                  'interface': 'ether4',
+                },
+              ],
+            );
+          } else if (cmd == '/interface/wireless/print') {
+            return RouterOsResponse(isSuccess: true, data: []);
+          }
+          return RouterOsResponse(isSuccess: true, data: []);
+        },
       );
 
       final discovered = await repo.discoverNeighbors(mockAdapter);
@@ -123,6 +132,56 @@ void main() {
 
       expect(discovered[2].vendor, 'TP-Link');
       expect(discovered[2].ip, '192.168.88.35');
+    });
+
+    test('autoDiscoverAndSaveAps detects and persists APs with isAutoDiscovered=true', () async {
+      when(() => mockAdapter.executeSentence(any(), commandTimeout: any(named: 'commandTimeout')))
+          .thenAnswer((invocation) async {
+        final sentence = invocation.positionalArguments.first as List<String>;
+        final cmd = sentence.first;
+        if (cmd == '/ip/neighbor/print') {
+          return RouterOsResponse(
+            isSuccess: true,
+            data: [
+              {
+                'identity': 'Sector-West-Rocket',
+                'address': '192.168.88.50',
+                'mac-address': 'DC:9F:DB:12:34:56',
+                'platform': 'Ubiquiti AirMax',
+                'interface': 'ether5',
+              },
+            ],
+          );
+        } else if (cmd == '/interface/wireless/print') {
+          return RouterOsResponse(
+            isSuccess: true,
+            data: [
+              {
+                'name': 'wlan1',
+                'ssid': 'MikroManager-AP',
+                'mac-address': '64:D1:54:99:88:77',
+                'mode': 'ap-bridge',
+                'disabled': 'false',
+              },
+            ],
+          );
+        }
+        return RouterOsResponse(isSuccess: true, data: []);
+      });
+
+      final savedAps = await repo.autoDiscoverAndSaveAps(1, mockAdapter);
+      expect(savedAps.length, greaterThanOrEqualTo(2));
+
+      final allAps = await repo.getAllAps(1);
+      expect(allAps.length, greaterThanOrEqualTo(2));
+
+      final autoDiscovered = allAps.where((a) => a.isAutoDiscovered).toList();
+      expect(autoDiscovered.length, greaterThanOrEqualTo(2));
+
+      final ubiquitiAp = allAps.firstWhere((a) => a.name == 'Sector-West-Rocket');
+      expect(ubiquitiAp.ip, '192.168.88.50');
+      expect(ubiquitiAp.vendor, 'Ubiquiti');
+      expect(ubiquitiAp.macAddress, 'DC:9F:DB:12:34:56');
     });
   });
 }

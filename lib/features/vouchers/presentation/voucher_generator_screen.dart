@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -15,7 +16,6 @@ import '../../userman/domain/userman_notifier.dart';
 import '../domain/unified_card_model.dart';
 import '../domain/voucher_generator_engine.dart';
 import '../domain/vouchers_notifier.dart';
-import 'template_gallery_screen.dart';
 
 class TabularCardRow {
   final String id;
@@ -92,6 +92,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   VoucherTemplatesTableData? _selectedTemplate;
   final _templateNameCtrl = TextEditingController(text: 'قالب كروت جديد');
   String? _bgImagePath;
+  bool _showQr = true;
 
   // Group A: Page Data
   int _columnsCount = 3;
@@ -273,12 +274,37 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       _borderRadius = t.borderRadius;
       _borderColor = Color(t.borderColorHex);
       _bgImagePath = t.logoPath;
+      _showQr = t.showQrCode;
 
       if (t.configJson != null && t.configJson!.isNotEmpty) {
         try {
           final decoded = jsonDecode(t.configJson!) as Map<String, dynamic>;
           if (decoded['useTabular'] != null) {
             _useTabularLayout = decoded['useTabular'] as bool;
+          }
+          if (decoded['autoFitA4'] is bool) {
+            _autoFitA4 = decoded['autoFitA4'] as bool;
+          }
+          if (decoded['marginH'] is num) {
+            _marginH = (decoded['marginH'] as num).toDouble();
+          }
+          if (decoded['marginV'] is num) {
+            _marginV = (decoded['marginV'] as num).toDouble();
+          }
+          if (decoded['pageNote'] is String) {
+            _pageNoteCtrl.text = decoded['pageNote'] as String;
+          }
+          if (decoded['enablePageNumber'] is bool) {
+            _enablePageNumber = decoded['enablePageNumber'] as bool;
+          }
+          if (decoded['pageNumberSize'] is num) {
+            _pageNumberSize = (decoded['pageNumberSize'] as num).toDouble();
+          }
+          if (decoded['pageNumberFormat'] is String) {
+            _pageNumberFormat = decoded['pageNumberFormat'] as String;
+          }
+          if (decoded['showQr'] is bool) {
+            _showQr = decoded['showQr'] as bool;
           }
           if (decoded['tableRows'] is List) {
             _tableRows = (decoded['tableRows'] as List)
@@ -295,7 +321,67 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           }
         } catch (_) {}
       }
+      _elementsConfig['qrCode']?['visible'] = _showQr;
     });
+  }
+
+  Map<String, dynamic> _buildConfigMap() => {
+        'useTabular': _useTabularLayout,
+        'tableRows': _tableRows.map((r) => r.toJson()).toList(),
+        'elements': _elementsConfig,
+        'pageNote': _pageNoteCtrl.text,
+        'autoFitA4': _autoFitA4,
+        'marginH': _marginH,
+        'marginV': _marginV,
+        'enablePageNumber': _enablePageNumber,
+        'pageNumberSize': _pageNumberSize,
+        'pageNumberFormat': _pageNumberFormat,
+        'showQr': _showQr,
+      };
+
+  VoucherTemplatesTableData _buildTemplateSnapshot() {
+    final name = _templateNameCtrl.text.trim().isEmpty
+        ? 'قالب ${_isUserManager ? "User Manager" : "Hotspot"}'
+        : _templateNameCtrl.text.trim();
+    return VoucherTemplatesTableData(
+      id: _selectedTemplate?.id ?? 0,
+      name: name,
+      paperSize: 'A4',
+      cardsPerRow: _columnsCount,
+      cardsPerPage: _columnsCount * _rowsCount,
+      cardWidthMm: null,
+      cardHeightMm: null,
+      marginMm: _marginH,
+      fontSize: 10.0,
+      titleFontSize: 12.0,
+      primaryColorHex: 0xFF0F766E,
+      backgroundColorHex: 0xFFFFFFFF,
+      textColorHex: 0xFF1E293B,
+      titleColorHex: 0xFF0F172A,
+      borderColorHex: _borderColor.toARGB32(),
+      borderWidth: _borderWidth,
+      borderRadius: _borderRadius,
+      showQrCode: _showQr,
+      showBarcode: false,
+      showLogo: false,
+      logoPath: _bgImagePath,
+      headerText: _netNameCtrl.text,
+      footerText: null,
+      fontFamily: 'Cairo',
+      showProfile: true,
+      showPrice: _elementsConfig['price']?['visible'] as bool? ?? true,
+      showValidity: _elementsConfig['validity']?['visible'] as bool? ?? true,
+      showUsername: _elementsConfig['username']?['visible'] as bool? ?? true,
+      showPassword: _elementsConfig['password']?['visible'] as bool? ?? true,
+      showInstructions: false,
+      instructionsText: null,
+      contactPhone: null,
+      customText: _pageNoteCtrl.text.trim().isEmpty ? null : _pageNoteCtrl.text.trim(),
+      targetCardType: _isUserManager ? 'usermanager' : 'hotspot',
+      configJson: jsonEncode(_buildConfigMap()),
+      isDefault: false,
+      createdAt: _selectedTemplate?.createdAt ?? DateTime.now(),
+    );
   }
 
   Future<void> _saveCurrentTemplate() async {
@@ -304,13 +390,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         ? 'قالب ${_isUserManager ? "User Manager" : "Hotspot"}'
         : _templateNameCtrl.text.trim();
 
-    final config = {
-      'useTabular': _useTabularLayout,
-      'tableRows': _tableRows.map((r) => r.toJson()).toList(),
-      'elements': _elementsConfig,
-      'pageNote': _pageNoteCtrl.text,
-      'autoFitA4': _autoFitA4,
-    };
+    final config = _buildConfigMap();
 
     final companion = VoucherTemplatesTableCompanion(
       name: drift.Value(name),
@@ -321,6 +401,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       borderWidth: drift.Value(_borderWidth),
       borderRadius: drift.Value(_borderRadius),
       borderColorHex: drift.Value(_borderColor.toARGB32()),
+      showQrCode: drift.Value(_showQr),
       logoPath: drift.Value(_bgImagePath),
       configJson: drift.Value(jsonEncode(config)),
       headerText: drift.Value(_netNameCtrl.text),
@@ -384,9 +465,19 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     }
   }
 
-  void _handlePdfPreview() {
-    final qty = int.tryParse(_quantityCtrl.text) ?? 20;
-    final price = double.tryParse(_priceCtrl.text) ?? 500.0;
+  Future<void> _handlePdfPreview() async {
+    final qty = int.tryParse(_quantityCtrl.text.trim()) ?? 0;
+    if (qty < 1 || qty > 50000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('يرجى إدخال كمية صحيحة بين 1 و 50,000 كرت.'),
+          backgroundColor: AppColors.deleteRed,
+        ),
+      );
+      return;
+    }
+
+    final price = double.tryParse(_priceCtrl.text.trim()) ?? 500.0;
     final prefix = _prefixCtrl.text.trim();
     final profile = _isUserManager ? _selectedUmProfile : _selectedHsProfile;
 
@@ -400,26 +491,45 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       return;
     }
 
-    ref.read(vouchersControllerProvider.notifier).generateDraftVouchers(
-          quantity: qty,
-          profile: profile,
-          price: price,
-          prefix: prefix,
-          codeLength: _codeLength,
-          codeType: _codeType,
-          credentialMode: _credentialMode,
-          passwordLength: _passwordLength,
-          validity: _validityCtrl.text,
-          networkName: _netNameCtrl.text,
-          enableSerial: _enableSerial,
-          serialPrefix: _serialPrefixCtrl.text,
-          serialStart: int.tryParse(_serialStartCtrl.text) ?? 1,
-          serialPadding: _serialPadding,
-          isUserManager: _isUserManager,
-          systemType: _isUserManager ? CardSystemType.usermanV7 : CardSystemType.hotspot,
-        );
+    final includeQr =
+        _showQr && (_elementsConfig['qrCode']?['visible'] as bool? ?? true);
 
-    context.push('/print-preview');
+    try {
+      await ref
+          .read(vouchersControllerProvider.notifier)
+          .generateDraftVouchersAsync(
+            quantity: qty,
+            profile: profile,
+            price: price,
+            prefix: prefix,
+            codeLength: _codeLength,
+            codeType: _codeType,
+            credentialMode: _credentialMode,
+            passwordLength: _passwordLength,
+            validity: _validityCtrl.text,
+            networkName: _netNameCtrl.text,
+            enableSerial: _enableSerial,
+            serialPrefix: _serialPrefixCtrl.text,
+            serialStart: int.tryParse(_serialStartCtrl.text) ?? 1,
+            serialPadding: _serialPadding,
+            isUserManager: _isUserManager,
+            systemType: _isUserManager
+                ? CardSystemType.usermanV7
+                : CardSystemType.hotspot,
+            templateSnapshot: _buildTemplateSnapshot(),
+            showQrCode: includeQr,
+          );
+      if (!mounted) return;
+      context.push('/print-preview');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذّر توليد الكروت: $e'),
+          backgroundColor: AppColors.deleteRed,
+        ),
+      );
+    }
   }
 
   @override
@@ -428,15 +538,25 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     final usermanState = ref.watch(usermanControllerProvider);
     final templatesAsync = ref.watch(voucherTemplatesStreamProvider);
     final batchesAsync = ref.watch(voucherBatchesStreamProvider);
+    final isGenerating = ref.watch(
+      vouchersControllerProvider.select((s) => s.isGenerating),
+    );
+    final theme = Theme.of(context);
 
     // Initial Profile Sync
     if (_isUserManager) {
       if (usermanState.parsedProfiles.isNotEmpty &&
           (_selectedUmProfile.isEmpty ||
               !usermanState.parsedProfiles.any((p) => p.name == _selectedUmProfile))) {
-        _selectedUmProfile = usermanState.parsedProfiles.first.name;
-        if (usermanState.parsedProfiles.first.price > 0 && _priceCtrl.text == '500') {
-          _priceCtrl.text = usermanState.parsedProfiles.first.price.toStringAsFixed(0);
+        final first = usermanState.parsedProfiles.first;
+        _selectedUmProfile = first.name;
+        if (first.price > 0 && _priceCtrl.text == '500') {
+          _priceCtrl.text = first.price.toStringAsFixed(0);
+        }
+        if (first.validity != null &&
+            first.validity!.trim().isNotEmpty &&
+            _validityCtrl.text == '1 شهر') {
+          _validityCtrl.text = first.validity!.trim();
         }
       }
     } else {
@@ -451,7 +571,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     final templates = templatesAsync.value ?? [];
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(
           _isUserManager ? 'تصميم وتوليد كروت User Manager' : 'تصميم وتوليد كروت Hotspot',
@@ -487,7 +607,11 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
 
                       // Package linkers with explicit separation
                       _buildPackageLinkers(hotspotState, usermanState),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
+
+                      // Batch quantity, pricing, prefix & QR controls
+                      _buildBatchGeneratorCard(),
+                      const SizedBox(height: 14),
 
                       // 2.2 Clean Accordion Expansion Cards
                       // Group A: بيانات الصفحة
@@ -507,7 +631,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ),
 
               // 2.3 Sticky Live Preview Dock
-              _buildStickyLivePreviewDock(),
+              _buildStickyLivePreviewDock(isGenerating: isGenerating),
             ],
           ),
 
@@ -523,12 +647,15 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   // =========================================================================
 
   Widget _buildTopTemplateBar(List<VoucherTemplatesTableData> templates) {
+    final theme = Theme.of(context);
+    final borderColor =
+        theme.brightness == Brightness.dark ? Colors.white12 : AppColors.border;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.cardBackground,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -598,6 +725,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
 
           // Template Selector Dropdown
           DropdownButtonFormField<VoucherTemplatesTableData>(
+            isExpanded: true,
             value: _selectedTemplate,
             decoration: InputDecoration(
               labelText: 'اختر قالب التصميم',
@@ -620,39 +748,38 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   }
 
   Widget _buildPackageLinkers(HotspotState hotspotState, UsermanState usermanState) {
+    final theme = Theme.of(context);
+    final borderColor =
+        theme.brightness == Brightness.dark ? Colors.white12 : AppColors.border;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.cardBackground,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // System Switcher Tab
-          SegmentedButton<bool>(
-            style: SegmentedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-            ),
-            segments: const [
-              ButtonSegment<bool>(
-                value: false,
-                icon: Icon(Icons.wifi_tethering_rounded, size: 16),
-                label: Text('هوتسبوت Hotspot', style: TextStyle(fontSize: 12)),
+          // Keep both system choices visible on narrow phone screens.
+          Row(
+            children: [
+              Expanded(
+                child: _buildSystemChoice(
+                  isUserManager: false,
+                  label: 'هوتسبوت',
+                  icon: Icons.wifi_tethering_rounded,
+                ),
               ),
-              ButtonSegment<bool>(
-                value: true,
-                icon: Icon(Icons.manage_accounts_rounded, size: 16),
-                label: Text('يوزر منجر User Manager', style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildSystemChoice(
+                  isUserManager: true,
+                  label: 'يوزر مانجر',
+                  icon: Icons.manage_accounts_rounded,
+                ),
               ),
             ],
-            selected: {_isUserManager},
-            onSelectionChanged: (set) {
-              setState(() {
-                _isUserManager = set.first;
-              });
-            },
           ),
           const SizedBox(height: 16),
 
@@ -662,7 +789,18 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    key: const ValueKey('userman-profile-dropdown'),
+                    isExpanded: true,
                     value: _selectedUmProfile.isNotEmpty ? _selectedUmProfile : null,
+                    hint: Text(
+                      usermanState.isLoading
+                          ? 'جارٍ تحميل البروفايلات...'
+                          : usermanState.errorMessage != null
+                              ? 'تعذر تحميل بروفايلات User Manager'
+                              : 'لا توجد بروفايلات User Manager',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     decoration: InputDecoration(
                       labelText: 'ربطه مع باقة يوزرمنجر',
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -671,12 +809,31 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                     items: usermanState.parsedProfiles.map((p) {
                       return DropdownMenuItem(
                         value: p.name,
-                        child: Text('${p.name} (${p.price.toStringAsFixed(0)} YER)'),
+                        child: Text(
+                          '${p.name} (${p.price.toStringAsFixed(0)} YER)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       );
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
-                        setState(() => _selectedUmProfile = val);
+                        final selected = usermanState.parsedProfiles
+                            .where((p) => p.name == val)
+                            .firstOrNull;
+                        setState(() {
+                          _selectedUmProfile = val;
+                          if (selected != null) {
+                            if (selected.price > 0) {
+                              _priceCtrl.text =
+                                  selected.price.toStringAsFixed(0);
+                            }
+                            if (selected.validity != null &&
+                                selected.validity!.trim().isNotEmpty) {
+                              _validityCtrl.text = selected.validity!.trim();
+                            }
+                          }
+                        });
                       }
                     },
                   ),
@@ -698,7 +855,18 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    key: const ValueKey('hotspot-profile-dropdown'),
+                    isExpanded: true,
                     value: _selectedHsProfile.isNotEmpty ? _selectedHsProfile : null,
+                    hint: Text(
+                      hotspotState.isLoading
+                          ? 'جارٍ تحميل البروفايلات...'
+                          : hotspotState.errorMessage != null
+                              ? 'تعذر تحميل بروفايلات Hotspot'
+                              : 'لا توجد بروفايلات Hotspot',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     decoration: InputDecoration(
                       labelText: 'ربطه مع باقة هوتسبوت',
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -708,7 +876,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                       final name = p['name']?.toString() ?? 'default';
                       return DropdownMenuItem(
                         value: name,
-                        child: Text(name),
+                        child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -731,6 +899,216 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSystemChoice({
+    required bool isUserManager,
+    required String label,
+    required IconData icon,
+  }) {
+    final selected = _isUserManager == isUserManager;
+    final color = isUserManager ? const Color(0xFF8B5CF6) : const Color(0xFF0284C7);
+
+    return Semantics(
+      key: ValueKey(isUserManager ? 'system-usermanager' : 'system-hotspot'),
+      button: true,
+      selected: selected,
+      label: label,
+      child: OutlinedButton.icon(
+        onPressed: () {
+          if (_isUserManager != isUserManager) {
+            setState(() => _isUserManager = isUserManager);
+          }
+        },
+        icon: Icon(icon, size: 18),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, maxLines: 1),
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: selected ? Colors.white : color,
+          backgroundColor: selected ? color : Colors.transparent,
+          side: BorderSide(color: color.withValues(alpha: selected ? 1 : 0.5)),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          visualDensity: VisualDensity.compact,
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBatchGeneratorCard() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.white12 : AppColors.border;
+    final qtyVal = int.tryParse(_quantityCtrl.text.trim()) ?? 0;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.addGreen.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.confirmation_number_rounded,
+                  size: 18,
+                  color: AppColors.addGreen,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'بيانات الدفعة والكمية (يدعم 5000+ كرت)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('batch-quantity-field'),
+            controller: _quantityCtrl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'عدد الكروت المطلوب توليدها (1 - 50,000)',
+              prefixIcon: const Icon(Icons.layers_rounded, size: 20),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [50, 200, 1000, 5000].map((preset) {
+              final selected = qtyVal == preset;
+              return ChoiceChip(
+                label: Text('$preset كرت'),
+                selected: selected,
+                selectedColor: AppColors.addGreen.withValues(alpha: 0.18),
+                onSelected: (_) {
+                  setState(() {
+                    _quantityCtrl.text = preset.toString();
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _prefixCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'بادئة الكود (اختياري)',
+                    hintText: 'مثال: VIP-',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _priceCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'السعر (YER)',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _netNameCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'اسم الشبكة على الكرت',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _validityCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'الصلاحية الظاهرة',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 16),
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'تضمين رمز QR في البطاقة',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                qtyVal >= 1000
+                    ? 'ننصح بإيقاف QR للكميات الكبيرة (5000+ كرت) لتسريع توليد الـ PDF وتقليل حجمه.'
+                    : 'يُستخدم لتسجيل الدخول السريع بالكاميرا، ويمكنك تعطيله لطباعة أسرع.',
+                style: const TextStyle(fontSize: 11),
+              ),
+              value: _showQr,
+              activeColor: AppColors.addGreen,
+              onChanged: (v) {
+                setState(() {
+                  _showQr = v;
+                  _elementsConfig['qrCode']?['visible'] = v;
+                });
+              },
+            ),
+          ),
         ],
       ),
     );
@@ -784,12 +1162,15 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           ),
         ),
         const SizedBox(height: 10),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('ملاءمة تلقائية لمقاس الكرت حسب A4', style: TextStyle(fontSize: 13)),
-          value: _autoFitA4,
-          activeColor: AppColors.addGreen,
-          onChanged: (v) => setState(() => _autoFitA4 = v),
+        Material(
+          color: Colors.transparent,
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('ملاءمة تلقائية لمقاس الكرت حسب A4', style: TextStyle(fontSize: 13)),
+            value: _autoFitA4,
+            activeColor: AppColors.addGreen,
+            onChanged: (v) => setState(() => _autoFitA4 = v),
+          ),
         ),
         const Divider(height: 14),
         // Margins between cards
@@ -823,13 +1204,16 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         ),
         const Divider(height: 14),
         // Page Numbering
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('تفعيل ترقيم الصفحة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-          subtitle: const Text('يدعم المتغيرات {page} و {total}', style: TextStyle(fontSize: 11)),
-          value: _enablePageNumber,
-          activeColor: AppColors.addGreen,
-          onChanged: (v) => setState(() => _enablePageNumber = v),
+        Material(
+          color: Colors.transparent,
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('تفعيل ترقيم الصفحة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+            subtitle: const Text('يدعم المتغيرات {page} و {total}', style: TextStyle(fontSize: 11)),
+            value: _enablePageNumber,
+            activeColor: AppColors.addGreen,
+            onChanged: (v) => setState(() => _enablePageNumber = v),
+          ),
         ),
         if (_enablePageNumber) ...[
           _buildStepper(
@@ -914,15 +1298,18 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         const Divider(height: 16),
 
         // Tabular Rows Mode (وضع القالب الجدولي الافتراضي)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('تفعيل صفوف الكرت (القالب الجدولي)',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-          subtitle: const Text('تصميم منظم يستهلك حبراً أقل ومثالي للطابعات العادية',
-              style: TextStyle(fontSize: 11)),
-          value: _useTabularLayout,
-          activeColor: AppColors.addGreen,
-          onChanged: (v) => setState(() => _useTabularLayout = v),
+        Material(
+          color: Colors.transparent,
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('تفعيل صفوف الكرت (القالب الجدولي)',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+            subtitle: const Text('تصميم منظم يستهلك حبراً أقل ومثالي للطابعات العادية',
+                style: TextStyle(fontSize: 11)),
+            value: _useTabularLayout,
+            activeColor: AppColors.addGreen,
+            onChanged: (v) => setState(() => _useTabularLayout = v),
+          ),
         ),
 
         if (_useTabularLayout) ...[
@@ -937,9 +1324,13 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: Theme.of(context).cardColor,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white12
+                        : AppColors.border,
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -1064,17 +1455,21 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('صنف الرمز:', style: TextStyle(fontSize: 12.5)),
-                DropdownButton<VoucherCodeType>(
-                  value: _codeType,
-                  underline: const SizedBox(),
-                  items: const [
-                    DropdownMenuItem(value: VoucherCodeType.numeric, child: Text('أرقام فقط (0-9)')),
-                    DropdownMenuItem(value: VoucherCodeType.alphanumeric, child: Text('حروف وأرقام')),
-                    DropdownMenuItem(value: VoucherCodeType.alphaUpper, child: Text('حروف كبيرة فقط (A-Z)')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _codeType = v);
-                  },
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButton<VoucherCodeType>(
+                    isExpanded: true,
+                    value: _codeType,
+                    underline: const SizedBox(),
+                    items: const [
+                      DropdownMenuItem(value: VoucherCodeType.numeric, child: Text('أرقام فقط (0-9)', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: VoucherCodeType.alphanumeric, child: Text('حروف وأرقام', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: VoucherCodeType.alphaUpper, child: Text('حروف كبيرة فقط (A-Z)', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _codeType = v);
+                    },
+                  ),
                 ),
               ],
             ),
@@ -1083,17 +1478,21 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('نمط كلمة المرور:', style: TextStyle(fontSize: 12.5)),
-                DropdownButton<CredentialMode>(
-                  value: _credentialMode,
-                  underline: const SizedBox(),
-                  items: const [
-                    DropdownMenuItem(value: CredentialMode.identical, child: Text('المستخدم وكلمة المرور متطابقان')),
-                    DropdownMenuItem(value: CredentialMode.usernameAndPassword, child: Text('مستخدم وكلمة مرور منفصلة')),
-                    DropdownMenuItem(value: CredentialMode.usernameOnly, child: Text('اسم مستخدم فقط (بدون كلمة مرور)')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _credentialMode = v);
-                  },
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButton<CredentialMode>(
+                    isExpanded: true,
+                    value: _credentialMode,
+                    underline: const SizedBox(),
+                    items: const [
+                      DropdownMenuItem(value: CredentialMode.identical, child: Text('المستخدم وكلمة المرور متطابقان', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: CredentialMode.usernameAndPassword, child: Text('مستخدم وكلمة مرور منفصلة', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: CredentialMode.usernameOnly, child: Text('اسم مستخدم فقط (بدون كلمة مرور)', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _credentialMode = v);
+                    },
+                  ),
                 ),
               ],
             ),
@@ -1109,13 +1508,16 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ),
             ],
             const Divider(height: 14),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('تفعيل الرقم التسلسلي (Serial Number)',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-              value: _enableSerial,
-              activeColor: AppColors.addGreen,
-              onChanged: (v) => setState(() => _enableSerial = v),
+            Material(
+              color: Colors.transparent,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('تفعيل الرقم التسلسلي (Serial Number)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                value: _enableSerial,
+                activeColor: AppColors.addGreen,
+                onChanged: (v) => setState(() => _enableSerial = v),
+              ),
             ),
             if (_enableSerial) ...[
               Row(
@@ -1169,10 +1571,16 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.primary.withValues(alpha: 0.05) : Colors.white,
+              color: isSelected
+                  ? AppColors.primary.withValues(alpha: 0.08)
+                  : Theme.of(context).cardColor,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isSelected ? AppColors.primary : AppColors.border,
+                color: isSelected
+                    ? AppColors.primary
+                    : (Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white12
+                        : AppColors.border),
                 width: isSelected ? 1.5 : 1,
               ),
             ),
@@ -1187,7 +1595,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                     value: visible,
                     activeColor: AppColors.addGreen,
                     onChanged: (v) {
-                      setState(() => cfg['visible'] = v);
+                      setState(() {
+                        cfg['visible'] = v;
+                        if (key == 'qrCode') _showQr = v;
+                      });
                     },
                   ),
                   const SizedBox(width: 4),
@@ -1298,13 +1709,16 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   // 2.3 Sticky Live Preview Dock
   // =========================================================================
 
-  Widget _buildStickyLivePreviewDock() {
+  Widget _buildStickyLivePreviewDock({bool isGenerating = false}) {
+    final theme = Theme.of(context);
+    final secondaryColor =
+        theme.textTheme.bodySmall?.color ?? AppColors.textSecondary;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: theme.cardColor,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
+            color: Colors.black.withValues(alpha: 0.12),
             blurRadius: 10,
             offset: const Offset(0, -3),
           ),
@@ -1319,25 +1733,33 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
             children: [
               // Dock Header: معاينة 👁 + Active element
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
+                  Expanded(
+                    child: Row(
                     children: [
                       const Icon(Icons.remove_red_eye_rounded, size: 16, color: AppColors.primary),
                       const SizedBox(width: 6),
-                      Text(
-                        'معاينة 👁 (${_elementsConfig[_selectedElementKey]?['label'] ?? _selectedElementKey})',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: AppColors.primary,
+                      Expanded(
+                        child: Text(
+                          'معاينة 👁 (${_elementsConfig[_selectedElementKey]?['label'] ?? _selectedElementKey})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                            color: AppColors.primary,
+                          ),
                         ),
                       ),
                     ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '$_columnsCount × $_rowsCount = ${_columnsCount * _rowsCount} كرت/صفحة',
-                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: secondaryColor),
                   ),
                 ],
               ),
@@ -1357,11 +1779,20 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                     padding: const EdgeInsets.symmetric(vertical: 11),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: _handlePdfPreview,
-                  icon: const Icon(Icons.picture_as_pdf_rounded),
-                  label: const Text(
-                    'معاينة PDF (A4)',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                  onPressed: isGenerating ? null : _handlePdfPreview,
+                  icon: isGenerating
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.picture_as_pdf_rounded),
+                  label: Text(
+                    isGenerating ? 'جارٍ توليد الكروت...' : 'معاينة PDF (A4)',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
                   ),
                 ),
               ),
@@ -1409,7 +1840,11 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ),
               Text(
                 _getMockValueForRow(r.type),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
               ),
             ],
           );
@@ -1525,11 +1960,16 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     required Color iconColor,
     required List<Widget> children,
   }) {
+    final theme = Theme.of(context);
+    final borderColor =
+        theme.brightness == Brightness.dark ? Colors.white12 : AppColors.border;
+    final secondaryColor =
+        theme.textTheme.bodySmall?.color ?? AppColors.textSecondary;
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.cardBackground,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: borderColor),
       ),
       child: ExpansionTile(
         shape: const Border(),
@@ -1543,7 +1983,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           child: Icon(icon, size: 20, color: iconColor),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        subtitle: Text(subtitle, style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary)),
+        subtitle: Text(subtitle, style: TextStyle(fontSize: 10.5, color: secondaryColor)),
         childrenPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         children: children,
       ),
@@ -1559,10 +1999,17 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     num min = 0,
     num? max,
   }) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textPrimary)),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 13, color: onSurface),
+          ),
+        ),
+        const SizedBox(width: 8),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1589,10 +2036,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               alignment: Alignment.center,
               child: Text(
                 unit != null ? '$value $unit' : '$value',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  color: onSurface,
                 ),
               ),
             ),

@@ -112,5 +112,37 @@ void main() {
         expect(v.serialNumber, isNull);
       }
     });
+
+    test('generateBatchAsync generates 1000 vouchers off main thread without error', () async {
+      final vouchers = await VoucherGeneratorEngine.generateBatchAsync(
+        quantity: 1000,
+        profile: 'Async-1K',
+        price: 500,
+        prefix: 'ASYNC-',
+        codeLength: 10,
+        codeType: VoucherCodeType.numeric,
+      );
+
+      expect(vouchers.length, 1000);
+      final uniqueSet = vouchers.map((v) => v.username).toSet();
+      expect(uniqueSet.length, 1000);
+      expect(vouchers.first.username.startsWith('ASYNC-'), isTrue);
+    });
+
+    test('Combinatorial capacity guard prevents infinite collision loops for 5000 batch', () {
+      // Even if user requests codeLength=4 with 5000 quantity, engine automatically
+      // expands length safely to guarantee unique generation in milliseconds.
+      final vouchers = VoucherGeneratorEngine.generateBatch(
+        quantity: 5000,
+        profile: '5K-Vouchers',
+        price: 300,
+        codeLength: 4,
+        codeType: VoucherCodeType.numeric,
+      );
+
+      expect(vouchers.length, 5000);
+      final uniqueSet = vouchers.map((v) => v.username).toSet();
+      expect(uniqueSet.length, 5000);
+    });
   });
 }

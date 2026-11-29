@@ -58,14 +58,25 @@ class ApNotifier extends StateNotifier<ApState> {
     }
   }
 
-  Future<void> discoverNeighbors(RouterOsAdapter adapter) async {
+  Future<void> discoverNeighbors(RouterOsAdapter adapter,
+      {int? connectionId, bool autoSave = true}) async {
     state = state.copyWith(isDiscovering: true, errorMessage: null);
     try {
       final neighbors = await _repo.discoverNeighbors(adapter);
-      state = state.copyWith(discovered: neighbors, isDiscovering: false);
+      if (autoSave && connectionId != null && connectionId > 0) {
+        final updatedDevices =
+            await _repo.autoDiscoverAndSaveAps(connectionId, adapter);
+        state = state.copyWith(
+          devices: updatedDevices,
+          discovered: neighbors,
+          isDiscovering: false,
+        );
+      } else {
+        state = state.copyWith(discovered: neighbors, isDiscovering: false);
+      }
     } catch (e) {
       state = state.copyWith(
-          isDiscovering: false, errorMessage: 'فشل اكتشاف الجيران: $e');
+          isDiscovering: false, errorMessage: 'فشل اكتشاف نقاط البث: $e');
     }
   }
 
@@ -81,6 +92,10 @@ class ApNotifier extends StateNotifier<ApState> {
         name: neighbor.identity,
         ip: neighbor.ip,
         vendor: neighbor.vendor,
+        macAddress: neighbor.macAddress.isNotEmpty ? neighbor.macAddress : null,
+        interfaceName:
+            neighbor.interface.isNotEmpty ? neighbor.interface : null,
+        isAutoDiscovered: true,
         username: username,
         password: password,
       );
@@ -143,7 +158,8 @@ final apNotifierProvider = StateNotifierProvider<ApNotifier, ApState>((ref) {
 
   final session = ref.watch(sessionControllerProvider).session;
   if (session != null) {
-    notifier.loadDevices(session.connectionId);
+    notifier.discoverNeighbors(session.adapter,
+        connectionId: session.connectionId, autoSave: true);
   }
 
   return notifier;

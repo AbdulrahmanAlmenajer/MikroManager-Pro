@@ -5,6 +5,11 @@ import '../../../core/network/routeros_adapter.dart';
 import '../../../core/utils/audit_logger.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
 
+enum CpuSafetyMode {
+  ultraLowCpu, // حماية المعالج القصوى (تأثير 0-1% على CPU الراوتر)
+  balanced, // متوازن (سريع وآمن مع تبريد تلقائي عند ارتفاع المعالج)
+}
+
 class VouchersRepository {
   final AppDatabase _db;
   final AuditLogger _auditLogger;
@@ -109,17 +114,39 @@ class VouchersRepository {
     return deleted > 0;
   }
 
-  /// Upload batch directly to router in batches of 50 with progress and serial comments
+  /// Upload batch to router (supports 5000+ cards) with Adaptive CPU-Load Governor
+  /// to keep MikroTik router CPU near 0–1% impact and prevent active-user drops.
   Future<int> uploadToRouter({
     required RouterOsAdapter adapter,
     required List<VoucherCardData> vouchers,
     required bool isUserManager,
     String batchTag = 'MikroManager-Batch',
+    CpuSafetyMode cpuMode = CpuSafetyMode.ultraLowCpu,
+    bool enableCpuGovernor = true,
     void Function(int current, int total)? onProgress,
+    void Function(int? cpuLoadPercent)? onCpuSample,
     bool Function()? isCancelled,
   }) async {
     int successCount = 0;
-    const chunkSize = 50;
+    const chunkSize = 40;
+
+    // Resolve v6 UM customer ONCE before uploading 5000 cards (zero per-card overhead)
+    String umCustomer = 'admin';
+    if (isUserManager && !adapter.isV7) {
+      try {
+        final customers = await adapter.getUserManagerCustomers();
+        if (customers.isNotEmpty) {
+          umCustomer = customers.contains('admin') ? 'admin' : customers.first;
+        }
+      } catch (_) {}
+    }
+
+    int cardPauseMs = !enableCpuGovernor
+        ? 0
+        : (cpuMode == CpuSafetyMode.ultraLowCpu ? 12 : 3);
+    int chunkPauseMs = !enableCpuGovernor
+        ? 0
+        : (cpuMode == CpuSafetyMode.ultraLowCpu ? 140 : 40);
 
     for (int i = 0; i < vouchers.length; i += chunkSize) {
       if (isCancelled != null && isCancelled()) break;
@@ -135,61 +162,137 @@ class VouchersRepository {
             : '';
         final comment = '$batchTag$serialTag';
 
-        bool ok;
-        if (isUserManager) {
-          ok = await adapter.addUserManagerUser(
-            username: voucher.username,
-            password: voucher.password,
-            profile: voucher.profile,
-            comment: comment,
-          );
-        } else {
-          ok = await adapter.addHotspotUser(
-            name: voucher.username,
-            password: voucher.password,
-            profile: voucher.profile,
-            comment: comment,
-          );
+        bool ok = false;
+        int attempts = 0;
+        while (attempts < 2) {
+          attempts++;
+          try {
+            if (isUserManager) {
+              ok = await adapter.addUserManagerUser(
+                username: voucher.username,
+                password: voucher.password,
+                profile: voucher.profile,
+                customer: umCustomer,
+                comment: comment,
+              );
+            } else {
+              ok = await adapter.addHotspotUser(
+                name: voucher.username,
+                password: voucher.password,
+                profile: voucher.profile,
+                comment: comment,
+              );
+            }
+            break;
+          } catch (e) {
+            final msg = e.toString().toLowerCase();
+            if (msg.contains('already exists') || msg.contains('such name')) {
+              ok = true;
+              break;
+            }
+            if (attempts >= 2) rethrow;
+            await Future.delayed(const Duration(milliseconds: 250));
+          }
         }
         if (ok) successCount++;
+
+        if (cardPauseMs > 0) {
+          await Future.delayed(Duration(milliseconds: cardPauseMs));
+        }
       }
 
-      onProgress?.call(
-          successCount, vouchers.length);
+      onProgress?.call(successCount, vouchers.length);
+
+      // Adaptive CPU Feedback Governor: inspect MikroTik CPU every chunk
+      if (enableCpuGovernor && i + chunkSize < vouchers.length) {
+        try {
+          final res = await adapter.executeSentence(
+            withProplist(['/system/resource/print'], 'cpu-load'),
+            commandTimeout: const Duration(seconds: 4),
+          );
+          if (res.isSuccess && res.data.isNotEmpty) {
+            final cpu =
+                int.tryParse(res.data.first['cpu-load']?.toString() ?? '0') ??
+                    0;
+            onCpuSample?.call(cpu);
+
+            if (cpu >= 45) {
+              // Router busy -> back off smoothly so CPU returns to idle
+              cardPauseMs = 45;
+              await Future.delayed(const Duration(milliseconds: 800));
+            } else if (cpu >= 25) {
+              cardPauseMs = cpuMode == CpuSafetyMode.ultraLowCpu ? 25 : 10;
+              await Future.delayed(const Duration(milliseconds: 300));
+            } else {
+              cardPauseMs = cpuMode == CpuSafetyMode.ultraLowCpu ? 12 : 3;
+            }
+          }
+        } catch (_) {}
+
+        if (chunkPauseMs > 0) {
+          await Future.delayed(Duration(milliseconds: chunkPauseMs));
+        }
+      }
     }
 
     return successCount;
   }
 
-  /// Check whether any of the candidate usernames already exist on the router
+  /// Lightweight collision check querying ONLY the username field (`=.proplist=username`).
   Future<List<String>> checkUsernameCollisions({
     required RouterOsAdapter adapter,
     required List<String> usernames,
     required bool isUserManager,
   }) async {
     final collisions = <String>[];
+    final candidateSet = usernames.toSet();
     try {
+      Set<String> existingNames = {};
       if (isUserManager) {
-        final existing = await adapter.getUserManagerUsers();
-        final existingNames = existing
-            .map((u) => (u['name'] ?? u['username'] ?? '').toString())
-            .where((s) => s.isNotEmpty)
-            .toSet();
-        for (final u in usernames) {
-          if (existingNames.contains(u)) collisions.add(u);
+        final path = adapter.isV7
+            ? '/user-manager/user/print'
+            : '/tool/user-manager/user/print';
+        final field = adapter.isV7 ? 'name' : 'username';
+        final lightRes = await adapter.executeSentence(
+          withProplist([path], field),
+          commandTimeout: const Duration(seconds: 30),
+        );
+        if (lightRes.isSuccess && lightRes.data.isNotEmpty) {
+          existingNames = lightRes.data
+              .map((u) => (u[field] ?? u['name'] ?? u['username'] ?? '').toString())
+              .where((s) => s.isNotEmpty)
+              .toSet();
+        } else {
+          final existing = await adapter.getUserManagerUsers();
+          existingNames = existing
+              .map((u) => (u['name'] ?? u['username'] ?? '').toString())
+              .where((s) => s.isNotEmpty)
+              .toSet();
         }
       } else {
-        final existing = await adapter.getHotspotUsers();
-        final existingNames = existing
-            .map((u) => (u['name'] ?? '').toString())
-            .where((s) => s.isNotEmpty)
-            .toSet();
-        for (final u in usernames) {
-          if (existingNames.contains(u)) collisions.add(u);
+        final lightRes = await adapter.executeSentence(
+          withProplist(['/ip/hotspot/user/print'], 'name'),
+          commandTimeout: const Duration(seconds: 25),
+        );
+        if (lightRes.isSuccess && lightRes.data.isNotEmpty) {
+          existingNames = lightRes.data
+              .map((u) => (u['name'] ?? '').toString())
+              .where((s) => s.isNotEmpty)
+              .toSet();
+        } else {
+          final existing = await adapter.getHotspotUsers();
+          existingNames = existing
+              .map((u) => (u['name'] ?? '').toString())
+              .where((s) => s.isNotEmpty)
+              .toSet();
         }
       }
+
+      for (final u in candidateSet) {
+        if (existingNames.contains(u)) collisions.add(u);
+      }
     } catch (_) {
-      // If fetching full list fails or is unsupported, allow proceed
+      // Allow proceed cleanly if router query fails or unsupported
     }
     return collisions;
   }

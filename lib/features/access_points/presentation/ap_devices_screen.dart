@@ -23,14 +23,29 @@ class ApDevicesScreen extends ConsumerWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.wifi_find_outlined),
-            tooltip: 'اكتشاف الجيران (MNDP / CDP)',
+            tooltip: 'اكتشاف وحفظ نقاط البث تلقائياً',
             onPressed: session == null
                 ? null
                 : () async {
+                    final beforeCount = ref.read(apNotifierProvider).devices.length;
                     await ref
                         .read(apNotifierProvider.notifier)
-                        .discoverNeighbors(session.adapter);
+                        .discoverNeighbors(
+                          session.adapter,
+                          connectionId: connectionId,
+                          autoSave: true,
+                        );
                     if (context.mounted) {
+                      final afterCount = ref.read(apNotifierProvider).devices.length;
+                      final added = afterCount - beforeCount;
+                      if (added > 0) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('تم اكتشاف وإضافة $added نقطة بث تلقائياً!'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      }
                       _showDiscoveredBottomSheet(context, ref, connectionId);
                     }
                   },
@@ -106,14 +121,22 @@ class ApDevicesScreen extends ConsumerWidget {
                     onPressed: () async {
                       await ref
                           .read(apNotifierProvider.notifier)
-                          .discoverNeighbors(session.adapter);
+                          .discoverNeighbors(
+                            session.adapter,
+                            connectionId: session.connectionId,
+                            autoSave: true,
+                          );
                       if (context.mounted) {
-                        _showDiscoveredBottomSheet(
-                            context, ref, session.connectionId);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('تم البحث عن نقاط البث وإضافتها تلقائياً'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
                       }
                     },
                     icon: const Icon(Icons.wifi_find),
-                    label: const Text('اكتشاف تلقائي'),
+                    label: const Text('اكتشاف وحفظ تلقائي'),
                   ),
                 const SizedBox(width: 12),
                 ElevatedButton.icon(

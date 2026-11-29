@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/services/app_exit_service.dart';
+import '../../../core/utils/mikrotik_date_parser.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../domain/dashboard_notifier.dart';
 
@@ -26,13 +27,18 @@ class DashboardScreen extends ConsumerWidget {
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           title: const Text(
             'MikroManager Pro',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.cell_tower_rounded),
+              tooltip: 'نقاط البث المكتشفة (الأكسسات)',
+              onPressed: () => context.push('/access-points'),
+            ),
             IconButton(
               icon: const Icon(Icons.refresh_rounded),
               tooltip: 'تحديث المؤشرات',
@@ -71,7 +77,7 @@ class DashboardScreen extends ConsumerWidget {
                 const SizedBox(height: 14),
 
                 // 2. KPI Summary Cards 2x2
-                _buildKpiSummaryGrid(kpiAsync),
+                _buildKpiSummaryGrid(context, kpiAsync),
                 const SizedBox(height: 20),
 
                 // 3. Section Title: الخدمات
@@ -349,7 +355,7 @@ class DashboardScreen extends ConsumerWidget {
   // 2. KPI Summary Cards 2x2
   // =========================================================================
 
-  Widget _buildKpiSummaryGrid(AsyncValue<DashboardKpiData> kpiAsync) {
+  Widget _buildKpiSummaryGrid(BuildContext context, AsyncValue<DashboardKpiData> kpiAsync) {
     final kpi = kpiAsync.value ?? const DashboardKpiData();
 
     return GridView.count(
@@ -361,26 +367,30 @@ class DashboardScreen extends ConsumerWidget {
       childAspectRatio: 2.2,
       children: [
         _buildKpiCard(
-          title: 'إجمالي البيع',
-          value: '${kpi.totalSalesAmount.toStringAsFixed(0)} YER',
+          context,
+          title: 'مبيعات اليوم',
+          value: '${kpi.todaySalesAmount.toStringAsFixed(0)} YER',
           icon: Icons.account_balance_wallet_rounded,
           color: AppColors.addGreen,
         ),
         _buildKpiCard(
-          title: 'الكروت المولدة (30 يوم)',
-          value: '${kpi.generatedLast30Days}',
-          icon: Icons.layers_rounded,
+          context,
+          title: 'استهلاك اليوم',
+          value: MikrotikDateParser.formatDataSize(kpi.todayBytesUsed),
+          icon: Icons.data_usage_rounded,
           color: const Color(0xFF0284C7),
         ),
         _buildKpiCard(
-          title: 'الكروت المباعة',
-          value: '${kpi.soldCardsCount}',
-          icon: Icons.check_circle_outline_rounded,
+          context,
+          title: 'الكروت المولدة (30 يوم)',
+          value: '${kpi.generatedLast30Days}',
+          icon: Icons.layers_rounded,
           color: const Color(0xFF6366F1),
         ),
         _buildKpiCard(
-          title: 'الكروت المتبقية',
-          value: '${kpi.remainingCardsCount}',
+          context,
+          title: 'إجمالي المبيعات المسجلة',
+          value: '${kpi.totalSalesAmount.toStringAsFixed(0)} YER',
           icon: Icons.inventory_2_outlined,
           color: const Color(0xFFD97706),
         ),
@@ -388,18 +398,27 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildKpiCard({
+  Widget _buildKpiCard(
+    BuildContext context, {
     required String title,
     required String value,
     required IconData icon,
     required Color color,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final secondaryColor =
+        theme.textTheme.bodySmall?.color ?? AppColors.textSecondary;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.cardBackground,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border, width: 1),
+        border: Border.all(
+          color: isDark ? Colors.white12 : AppColors.border,
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
@@ -429,9 +448,9 @@ class DashboardScreen extends ConsumerWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
-                    color: AppColors.textSecondary,
+                    color: secondaryColor,
                   ),
                 ),
                 Text(
@@ -469,40 +488,10 @@ class DashboardScreen extends ConsumerWidget {
         onTap: () => context.push('/userman'),
       ),
       _ServiceItem(
-        title: 'نظام الهوتسبوت',
-        icon: Icons.wifi_tethering_rounded,
-        color: const Color(0xFF0284C7),
-        onTap: () => context.push('/hotspot'),
-      ),
-      _ServiceItem(
-        title: 'تصاميم وتوليد الكروت',
-        icon: Icons.add_card_rounded,
-        color: AppColors.addGreen,
-        onTap: () => context.push('/vouchers/generate'),
-      ),
-      _ServiceItem(
-        title: 'المتصلين الآن',
-        icon: Icons.people_alt_rounded,
-        color: const Color(0xFF0369A1),
-        onTap: () => context.push('/subscribers'),
-      ),
-      _ServiceItem(
-        title: 'الحسابات والتقارير',
-        icon: Icons.analytics_rounded,
-        color: const Color(0xFF3B82F6),
-        onTap: () => context.push('/reports'),
-      ),
-      _ServiceItem(
-        title: 'موزعين الكروت',
-        icon: Icons.point_of_sale_rounded,
-        color: const Color(0xFF14B8A6),
-        onTap: () => context.push('/reports'),
-      ),
-      _ServiceItem(
-        title: 'إدارة المايكروتك',
-        icon: Icons.hub_rounded,
-        color: const Color(0xFFD97706),
-        onTap: () => _showMikrotikManagementSheet(context),
+        title: 'نقاط البث (الأكسسات)',
+        icon: Icons.cell_tower_rounded,
+        color: const Color(0xFF0D9488),
+        onTap: () => context.push('/access-points'),
       ),
       _ServiceItem(
         title: 'فحص واستعلام كرت',
@@ -511,14 +500,26 @@ class DashboardScreen extends ConsumerWidget {
         onTap: () => context.push('/card-inquiry'),
       ),
       _ServiceItem(
-        title: 'الراوترات والملف',
-        icon: Icons.router_rounded,
-        color: const Color(0xFF475569),
-        onTap: () => context.push('/routers'),
+        title: 'نظام الهوتسبوت (ثانوي)',
+        icon: Icons.wifi_tethering_rounded,
+        color: const Color(0xFF0284C7),
+        onTap: () => context.push('/hotspot'),
+      ),
+      _ServiceItem(
+        title: 'المتصلين الآن',
+        icon: Icons.people_alt_rounded,
+        color: const Color(0xFF0369A1),
+        onTap: () => context.push('/subscribers'),
+      ),
+      _ServiceItem(
+        title: 'أدوات الشبكة والنسخ',
+        icon: Icons.hub_rounded,
+        color: const Color(0xFFD97706),
+        onTap: () => _showMikrotikManagementSheet(context),
       ),
     ];
 
-    final crossAxisCount = isTablet ? 4 : 3;
+    final crossAxisCount = isTablet ? 3 : 2;
 
     return GridView.builder(
       shrinkWrap: true,
@@ -528,10 +529,14 @@ class DashboardScreen extends ConsumerWidget {
         crossAxisCount: crossAxisCount,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        childAspectRatio: isTablet ? 1.25 : 1.05,
+        childAspectRatio: 2.1,
       ),
       itemBuilder: (context, index) {
         final item = tasks[index];
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
+        final onSurface = theme.colorScheme.onSurface;
+
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -539,10 +544,10 @@ class DashboardScreen extends ConsumerWidget {
             borderRadius: BorderRadius.circular(16),
             child: Ink(
               decoration: BoxDecoration(
-                color: AppColors.cardBackground,
+                color: theme.cardColor,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: AppColors.border,
+                  color: isDark ? Colors.white12 : AppColors.border,
                   width: 1,
                 ),
                 boxShadow: [
@@ -554,31 +559,36 @@ class DashboardScreen extends ConsumerWidget {
                 ],
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
                   children: [
                     Container(
-                      width: 44,
-                      height: 44,
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
                         color: item.color.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(item.icon, size: 24, color: item.color),
+                      child: Icon(item.icon, size: 22, color: item.color),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      item.title,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
-                        height: 1.2,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: onSurface,
+                          height: 1.2,
+                        ),
                       ),
+                    ),
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 13,
+                      color: isDark ? Colors.white38 : AppColors.textSecondary,
                     ),
                   ],
                 ),
@@ -595,9 +605,12 @@ class DashboardScreen extends ConsumerWidget {
   // =========================================================================
 
   void _showMikrotikManagementSheet(BuildContext context) {
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: theme.cardColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -605,83 +618,113 @@ class DashboardScreen extends ConsumerWidget {
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'أدوات إدارة المايكروتك المتقدمة',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'أدوات الشبكة والنسخ المتقدمة',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: onSurface,
+                        ),
                       ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFEEF2FF),
+                      child: Icon(Icons.swap_vert_circle_rounded,
+                          color: Color(0xFF6366F1)),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(ctx),
+                    title: const Text('حركة المنافذ والترافيك اللحظي'),
+                    subtitle: const Text('مراقبة استهلاك المنافذ وسرعات التحميل'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      context.push('/interfaces');
+                    },
+                  ),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFECFDF5),
+                      child: Icon(Icons.health_and_safety_rounded,
+                          color: Color(0xFF10B981)),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFEEF2FF),
-                    child: Icon(Icons.swap_vert_circle_rounded,
-                        color: Color(0xFF6366F1)),
+                    title: const Text('فاحص صحة User Manager'),
+                    subtitle: const Text('فحص منافذ RADIUS وصلاحيات المالك'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      context.push('/um-diagnostic');
+                    },
                   ),
-                  title: const Text('حركة المنافذ والترافيك اللحظي'),
-                  subtitle: const Text('مراقبة استهلاك المنافذ وسرعات التحميل'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    context.push('/interfaces');
-                  },
-                ),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFECFDF5),
-                    child: Icon(Icons.health_and_safety_rounded,
-                        color: Color(0xFF10B981)),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFEFF6FF),
+                      child: Icon(Icons.picture_as_pdf_rounded,
+                          color: Color(0xFF2563EB)),
+                    ),
+                    title: const Text('أرشيف كروت PDF المحفوظة'),
+                    subtitle: const Text('استعراض وإعادة طباعة ملفات الكروت السابقة'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      context.push('/pdf-archive');
+                    },
                   ),
-                  title: const Text('فاحص صحة User Manager'),
-                  subtitle: const Text('فحص منافذ RADIUS وصلاحيات المالك'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    context.push('/um-diagnostic');
-                  },
-                ),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFF0FDF4),
-                    child: Icon(Icons.send_rounded, color: Color(0xFF0284C7)),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFFEF3C7),
+                      child: Icon(Icons.backup_rounded, color: Color(0xFFD97706)),
+                    ),
+                    title: const Text('النسخ الاحتياطي للراوتر'),
+                    subtitle: const Text('أخذ نسخ احتياطية وتصدير ملفات الإعدادات'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      context.push('/backup');
+                    },
                   ),
-                  title: const Text('إشعارات وتنبيهات بوت تليجرام'),
-                  subtitle: const Text('إرسال تقارير المبيعات وانقطاعات الراوتر'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    context.push('/telegram');
-                  },
-                ),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFFEF3C7),
-                    child: Icon(Icons.backup_rounded, color: Color(0xFFD97706)),
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFF0FDF4),
+                      child: Icon(Icons.account_tree_rounded,
+                          color: Color(0xFF0D9488)),
+                    ),
+                    title: const Text('مخطط الشبكة التوبولوجي'),
+                    subtitle: const Text('خريطة بصرية للراوتر ونقاط الوصول والمتصلين'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      context.push('/topology');
+                    },
                   ),
-                  title: const Text('النسخ الاحتياطي والأمان'),
-                  subtitle: const Text('أخذ نسخ احتياطية لقواعد البيانات والإعدادات'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    context.push('/settings');
-                  },
-                ),
-              ],
+                  ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFF0FDF4),
+                      child: Icon(Icons.send_rounded, color: Color(0xFF0284C7)),
+                    ),
+                    title: const Text('إشعارات وتنبيهات بوت تليجرام'),
+                    subtitle: const Text('إرسال تقارير المبيعات وانقطاعات الراوتر'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      context.push('/telegram');
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         );

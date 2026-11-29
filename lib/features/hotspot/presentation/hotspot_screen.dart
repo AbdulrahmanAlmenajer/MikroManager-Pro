@@ -380,7 +380,10 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                       const Spacer(),
                       Chip(
                         label: Text('$sharedUsers أجهزة',
-                            style: const TextStyle(fontSize: 11)),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textPrimary,
+                            )),
                         backgroundColor: AppColors.background,
                       ),
                     ],

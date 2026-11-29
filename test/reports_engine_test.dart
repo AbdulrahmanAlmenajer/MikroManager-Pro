@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mikro_manager_pro/core/database/app_database.dart';
+import 'package:mikro_manager_pro/core/utils/mikrotik_date_parser.dart';
 import 'package:mikro_manager_pro/features/reports/data/reports_repository.dart';
 import 'package:mikro_manager_pro/features/subscribers/data/subscribers_repository.dart';
 
@@ -205,6 +206,98 @@ void main() {
       final remaining = await repo.getUsageObservations(1);
       expect(remaining.length, 1);
       expect(remaining.first.cardName, 'recent_card_2');
+    });
+
+    test('MikrotikDateParser parses RouterOS v6, v7, and formats data size', () {
+      // v6 format: mmm/dd/yyyy HH:mm:ss
+      final v6Date = MikrotikDateParser.parseDateTime('nov/30/2026 14:30:15');
+      expect(v6Date != null, isTrue);
+      expect(v6Date!.year, 2026);
+      expect(v6Date.month, 11);
+      expect(v6Date.day, 30);
+      expect(v6Date.hour, 14);
+
+      // v7 format: yyyy-MM-dd HH:mm:ss
+      final v7Date = MikrotikDateParser.parseDateTime('2026-11-30 08:15:00');
+      expect(v7Date != null, isTrue);
+      expect(v7Date!.year, 2026);
+      expect(v7Date.month, 11);
+      expect(v7Date.day, 30);
+      expect(v7Date.hour, 8);
+
+      // Uptime parser
+      expect(MikrotikDateParser.parseUptimeSeconds('1h30m10s'), 5410);
+      expect(MikrotikDateParser.parseUptimeSeconds('2d4h'), 187200);
+
+      // Format data size
+      expect(MikrotikDateParser.formatDataSize(1073741824), '1.00 GB');
+      expect(MikrotikDateParser.formatDataSize(5242880), '5.0 MB');
+      expect(MikrotikDateParser.formatGigabytes(3221225472), '3.00 GB');
+    });
+
+    test('buildPeriodUsageReport computes accurate sales and GB per AP and period', () {
+      final now = DateTime.now();
+      final observations = [
+        UsageObservationsTableData(
+          id: 1,
+          connectionId: 1,
+          cardName: 'user_north_1',
+          profile: '1Hour',
+          unitPrice: 150.0,
+          bytesIn: 1073741824, // 1 GB
+          bytesOut: 536870912, // 0.5 GB
+          firstSeenAt: now,
+          apId: 10,
+          apName: 'AP-North',
+          cardType: 'usermanager',
+          dateIsApproximate: false,
+        ),
+        UsageObservationsTableData(
+          id: 2,
+          connectionId: 1,
+          cardName: 'user_south_2',
+          profile: '1Day',
+          unitPrice: 500.0,
+          bytesIn: 2147483648, // 2 GB
+          bytesOut: 1073741824, // 1 GB
+          firstSeenAt: now,
+          apId: 20,
+          apName: 'AP-South',
+          cardType: 'usermanager',
+          dateIsApproximate: false,
+        ),
+        UsageObservationsTableData(
+          id: 3,
+          connectionId: 1,
+          cardName: 'user_north_3',
+          profile: '1Hour',
+          unitPrice: 150.0,
+          bytesIn: 1073741824, // 1 GB
+          bytesOut: 0,
+          firstSeenAt: now.subtract(const Duration(days: 40)), // Old date
+          apId: 10,
+          apName: 'AP-North',
+          cardType: 'usermanager',
+          dateIsApproximate: false,
+        ),
+      ];
+
+      final todayReport = ReportsRepository.buildPeriodUsageReport(
+        observations: observations,
+        profilePrices: {'1Hour': 150.0, '1Day': 500.0},
+        period: ReportPeriodFilter.today,
+        systemFilter: 'all',
+      );
+
+      expect(todayReport.items.length, 2);
+      expect(todayReport.totalRevenue, 650.0);
+      expect(todayReport.totalBytesUsed, 4831838208); // 4.5 GB
+      expect(todayReport.byAccessPoint.length, 2);
+
+      final northAp = todayReport.byAccessPoint.firstWhere((a) => a.apName == 'AP-North');
+      expect(northAp.cardsCount, 1);
+      expect(northAp.totalSales, 150.0);
+      expect(northAp.totalBytes, 1610612736); // 1.5 GB
     });
   });
 }

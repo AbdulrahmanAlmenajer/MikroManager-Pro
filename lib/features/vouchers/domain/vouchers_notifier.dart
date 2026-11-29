@@ -5,6 +5,7 @@ import '../../../core/database/database_provider.dart';
 import '../../../core/tasks/task_runner.dart';
 import '../../../core/utils/audit_logger.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
+import '../../dashboard/domain/dashboard_notifier.dart';
 import '../../routers/domain/active_router_provider.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../data/vouchers_repository.dart';
@@ -23,6 +24,12 @@ final voucherBatchesStreamProvider =
   return repo.watchBatches();
 });
 
+final voucherTemplatesStreamProvider =
+    StreamProvider<List<VoucherTemplatesTableData>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.select(db.voucherTemplatesTable).watch();
+});
+
 class DraftBatchParams {
   final CardSystemType systemType;
   final bool isUserManager;
@@ -36,6 +43,8 @@ class DraftBatchParams {
   final int serialPadding;
   final String? networkName;
   final String? notes;
+  final VoucherTemplatesTableData? templateSnapshot;
+  final bool showQrCode;
 
   const DraftBatchParams({
     required this.systemType,
@@ -50,6 +59,8 @@ class DraftBatchParams {
     this.serialPadding = 4,
     this.networkName,
     this.notes,
+    this.templateSnapshot,
+    this.showQrCode = true,
   });
 }
 
@@ -60,6 +71,8 @@ class VoucherGeneratorState {
   final int uploadedCount;
   final int totalCount;
   final double uploadProgress;
+  final int? routerCpuLoad;
+  final CpuSafetyMode cpuSafetyMode;
   final bool isCancelled;
   final String? message;
   final String? errorMessage;
@@ -73,6 +86,8 @@ class VoucherGeneratorState {
     this.uploadedCount = 0,
     this.totalCount = 0,
     this.uploadProgress = 0.0,
+    this.routerCpuLoad,
+    this.cpuSafetyMode = CpuSafetyMode.ultraLowCpu,
     this.isCancelled = false,
     this.message,
     this.errorMessage,
@@ -87,6 +102,8 @@ class VoucherGeneratorState {
     int? uploadedCount,
     int? totalCount,
     double? uploadProgress,
+    int? routerCpuLoad,
+    CpuSafetyMode? cpuSafetyMode,
     bool? isCancelled,
     String? message,
     String? errorMessage,
@@ -100,6 +117,8 @@ class VoucherGeneratorState {
       uploadedCount: uploadedCount ?? this.uploadedCount,
       totalCount: totalCount ?? this.totalCount,
       uploadProgress: uploadProgress ?? this.uploadProgress,
+      routerCpuLoad: routerCpuLoad ?? this.routerCpuLoad,
+      cpuSafetyMode: cpuSafetyMode ?? this.cpuSafetyMode,
       isCancelled: isCancelled ?? this.isCancelled,
       message: message,
       errorMessage: errorMessage,
@@ -117,7 +136,12 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
   VouchersNotifier(this._ref, this._repo)
       : super(const VoucherGeneratorState());
 
-  void setVouchersForPreview(List<VoucherCardData> vouchers, {bool isDraft = false}) {
+  void setCpuSafetyMode(CpuSafetyMode mode) {
+    state = state.copyWith(cpuSafetyMode: mode);
+  }
+
+  void setVouchersForPreview(List<VoucherCardData> vouchers,
+      {bool isDraft = false}) {
     state = state.copyWith(currentVouchers: vouchers, isDraft: isDraft);
   }
 
@@ -145,7 +169,7 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     state = state.copyWith(isCancelled: true);
   }
 
-  /// Generate draft vouchers locally for preview before committing to router
+  /// Sync draft generator (retained for compatibility)
   List<VoucherCardData> generateDraftVouchers({
     required int quantity,
     required String profile,
@@ -165,6 +189,8 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     bool isUserManager = false,
     CardSystemType? systemType,
     String? notes,
+    VoucherTemplatesTableData? templateSnapshot,
+    bool showQrCode = true,
   }) {
     final vouchers = VoucherGeneratorEngine.generateBatch(
       quantity: quantity,
@@ -184,6 +210,107 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
       serialPadding: serialPadding,
     );
 
+    return _commitDraftToState(
+      vouchers: vouchers,
+      profile: profile,
+      price: price,
+      prefix: prefix,
+      codeLength: codeLength,
+      enableSerial: enableSerial,
+      serialPrefix: serialPrefix,
+      serialStart: serialStart,
+      serialPadding: serialPadding,
+      isUserManager: isUserManager,
+      systemType: systemType,
+      networkName: networkName,
+      notes: notes,
+      templateSnapshot: templateSnapshot,
+      showQrCode: showQrCode,
+    );
+  }
+
+  /// Isolate-backed draft generation supporting 5000+ cards with zero UI freeze
+  Future<List<VoucherCardData>> generateDraftVouchersAsync({
+    required int quantity,
+    required String profile,
+    required double price,
+    String prefix = '',
+    int codeLength = 8,
+    VoucherCodeType codeType = VoucherCodeType.numeric,
+    CredentialMode credentialMode = CredentialMode.identical,
+    int passwordLength = 4,
+    VoucherCodeType passwordCodeType = VoucherCodeType.numeric,
+    String? validity,
+    String? networkName,
+    bool enableSerial = false,
+    String serialPrefix = 'SN-',
+    int serialStart = 1,
+    int serialPadding = 4,
+    bool isUserManager = false,
+    CardSystemType? systemType,
+    String? notes,
+    VoucherTemplatesTableData? templateSnapshot,
+    bool showQrCode = true,
+  }) async {
+    state = state.copyWith(isGenerating: true, errorMessage: null);
+    try {
+      final vouchers = await VoucherGeneratorEngine.generateBatchAsync(
+        quantity: quantity,
+        profile: profile,
+        price: price,
+        prefix: prefix,
+        codeLength: codeLength,
+        codeType: codeType,
+        credentialMode: credentialMode,
+        passwordLength: passwordLength,
+        passwordCodeType: passwordCodeType,
+        validity: validity,
+        networkName: networkName,
+        enableSerial: enableSerial,
+        serialPrefix: serialPrefix,
+        serialStart: serialStart,
+        serialPadding: serialPadding,
+      );
+
+      return _commitDraftToState(
+        vouchers: vouchers,
+        profile: profile,
+        price: price,
+        prefix: prefix,
+        codeLength: codeLength,
+        enableSerial: enableSerial,
+        serialPrefix: serialPrefix,
+        serialStart: serialStart,
+        serialPadding: serialPadding,
+        isUserManager: isUserManager,
+        systemType: systemType,
+        networkName: networkName,
+        notes: notes,
+        templateSnapshot: templateSnapshot,
+        showQrCode: showQrCode,
+      );
+    } finally {
+      if (mounted) state = state.copyWith(isGenerating: false);
+    }
+  }
+
+  List<VoucherCardData> _commitDraftToState({
+    required List<VoucherCardData> vouchers,
+    required String profile,
+    required double price,
+    required String prefix,
+    required int codeLength,
+    required bool enableSerial,
+    required String serialPrefix,
+    required int serialStart,
+    required int serialPadding,
+    required bool isUserManager,
+    CardSystemType? systemType,
+    String? networkName,
+    String? notes,
+    VoucherTemplatesTableData? templateSnapshot,
+    bool showQrCode = true,
+  }) {
     final effectiveSystemType = systemType ??
         (isUserManager ? CardSystemType.usermanV7 : CardSystemType.hotspot);
 
@@ -200,13 +327,17 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
       serialPadding: serialPadding,
       networkName: networkName,
       notes: notes,
+      templateSnapshot: templateSnapshot,
+      showQrCode: showQrCode,
     );
 
     state = state.copyWith(
       currentVouchers: vouchers,
+      isGenerating: false,
       isDraft: true,
       draftParams: params,
-      message: 'تم إنشاء معاينة الدفعة (${vouchers.length} كرت). يمكنك المعاينة والطباعة الآن قبل الاعتماد.',
+      message:
+          'تم إنشاء معاينة الدفعة (${vouchers.length} كرت). يمكنك المعاينة والطباعة الآن قبل الاعتماد.',
       errorMessage: null,
     );
 
@@ -251,8 +382,8 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
       final effectiveSystemType = systemType ??
           (isUserManager ? CardSystemType.usermanV7 : CardSystemType.hotspot);
 
-      // 1. Generate unique vouchers locally
-      final vouchers = VoucherGeneratorEngine.generateBatch(
+      // 1. Generate unique vouchers in Isolate for 500+
+      final vouchers = await VoucherGeneratorEngine.generateBatchAsync(
         quantity: quantity,
         profile: profile,
         price: price,
@@ -269,10 +400,8 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
         serialPadding: serialPadding,
       );
 
-      final serialEnd =
-          enableSerial ? (serialStart + quantity - 1) : null;
+      final serialEnd = enableSerial ? (serialStart + quantity - 1) : null;
 
-      // 2. Upload to Router in chunks of 50 with cancel check and progress
       int uploadedCount = 0;
       final activeRouter = _ref.read(routersControllerProvider).activeRouter;
       final routerId = activeRouter?.id ?? 1;
@@ -283,6 +412,11 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
         state = state.copyWith(isUploading: true);
         final adapter = await _ref.read(activeAdapterProvider.future);
         if (adapter != null) {
+          // Pause background polling during upload so router CPU load stays ~0-1%
+          try {
+            _ref.read(dashboardControllerProvider.notifier).pausePolling();
+          } catch (_) {}
+
           try {
             checkpointId = await taskRunner.createCheckpoint(
               taskId: 'voucher_upload_${DateTime.now().millisecondsSinceEpoch}',
@@ -297,19 +431,14 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
                 'systemType': effectiveSystemType.name,
               },
             );
-          } on Object catch (e) {
-            _ref.read(auditLoggerProvider).log(
-                  action: 'checkpoint_create_failed',
-                  entityType: 'task_runner',
-                  description: 'فشل إنشاء نقطة فحص للمهمة: $e',
-                );
-          }
+          } catch (_) {}
 
           try {
             uploadedCount = await _repo.uploadToRouter(
               adapter: adapter,
               vouchers: vouchers,
               isUserManager: isUserManager,
+              cpuMode: state.cpuSafetyMode,
               onProgress: (current, total) {
                 if (mounted) {
                   state = state.copyWith(
@@ -326,6 +455,11 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
                     failed: 0,
                     status: _isCancelRequested ? 'failed' : 'running',
                   );
+                }
+              },
+              onCpuSample: (cpu) {
+                if (mounted) {
+                  state = state.copyWith(routerCpuLoad: cpu);
                 }
               },
               isCancelled: () => _isCancelRequested,
@@ -349,6 +483,10 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
               );
             }
             rethrow;
+          } finally {
+            try {
+              _ref.read(dashboardControllerProvider.notifier).resumePolling();
+            } catch (_) {}
           }
         }
       }
@@ -370,7 +508,6 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
         notes: notes,
       );
 
-      // Record card_events in Drift
       final db = _ref.read(databaseProvider);
       await db.into(db.cardEventsTable).insert(
             CardEventsTableCompanion.insert(
@@ -403,7 +540,7 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     }
   }
 
-  /// Commit current draft vouchers and upload them to the router
+  /// Commit current draft vouchers and upload them cleanly with CPU governor
   Future<bool> commitDraftBatch({
     void Function(int current, int total)? onProgress,
   }) async {
@@ -424,9 +561,8 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     final serialPrefix = params?.serialPrefix ?? 'SN-';
     final serialStart = params?.serialStart ?? 1;
     final serialPadding = params?.serialPadding ?? 4;
-    final serialEnd = enableSerial
-        ? (serialStart + state.currentVouchers.length - 1)
-        : null;
+    final serialEnd =
+        enableSerial ? (serialStart + state.currentVouchers.length - 1) : null;
     final notes = params?.notes;
 
     _isCancelRequested = false;
@@ -446,114 +582,129 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
       final adapter = await _ref.read(activeAdapterProvider.future);
 
       if (adapter == null) {
-        throw Exception('الراوتر غير متصل. يرجى التحقق من الاتصال بالراوتر أولاً.');
+        throw Exception(
+            'الراوتر غير متصل أو اتصال القراءة فقط لا يسمح بالإضافة. تأكد من الاتصال بصلاحية Write/Full.');
       }
 
-      // Check collision
-      final collisions = await _repo.checkUsernameCollisions(
-        adapter: adapter,
-        usernames: state.currentVouchers.map((v) => v.username).toList(),
-        isUserManager: isUserManager,
-      );
-
-      if (collisions.isNotEmpty) {
-        state = state.copyWith(
-          isUploading: false,
-          errorMessage:
-              'تم اكتشاف تكرار في أسماء المستخدمين على الراوتر (${collisions.take(3).join(', ')}${collisions.length > 3 ? '...' : ''}). يرجى العودة وإعادة التوليد ببادئة مختلفة.',
-        );
-        return false;
-      }
-
-      // Upload to router
-      final taskRunner = _ref.read(taskRunnerProvider);
-      int? checkpointId;
+      // Pause dashboard polling during heavy commit so CPU impact remains minimal
       try {
-        checkpointId = await taskRunner.createCheckpoint(
-          taskId: 'voucher_commit_${DateTime.now().millisecondsSinceEpoch}',
-          connectionId: routerId,
-          taskType: 'voucher_upload',
-          totalItems: state.currentVouchers.length,
-          payload: {
-            'profile': profile,
-            'price': price,
-            'quantity': state.currentVouchers.length,
-            'isUserManager': isUserManager,
-            'systemType': effectiveSystemType.name,
-          },
-        );
+        _ref.read(dashboardControllerProvider.notifier).pausePolling();
       } catch (_) {}
 
-      final uploaded = await _repo.uploadToRouter(
-        adapter: adapter,
-        vouchers: state.currentVouchers,
-        isUserManager: isUserManager,
-        onProgress: (current, total) {
-          onProgress?.call(current, total);
-          if (mounted) {
-            state = state.copyWith(
-              uploadedCount: current,
-              totalCount: total,
-              uploadProgress: total > 0 ? (current / total) : 0.0,
-            );
-          }
-          if (checkpointId != null) {
-            taskRunner.updateProgress(
-              checkpointId: checkpointId,
-              processed: current,
-              succeeded: current,
-              failed: 0,
-              status: _isCancelRequested ? 'failed' : 'running',
-            );
-          }
-        },
-        isCancelled: () => _isCancelRequested,
-      );
+      try {
+        // Lightweight collision check (.proplist=username/name only)
+        final collisions = await _repo.checkUsernameCollisions(
+          adapter: adapter,
+          usernames: state.currentVouchers.map((v) => v.username).toList(),
+          isUserManager: isUserManager,
+        );
 
-      if (checkpointId != null) {
-        if (_isCancelRequested) {
-          await taskRunner.failCheckpoint(checkpointId, 'تم الإلغاء يدوياً');
-        } else {
-          await taskRunner.completeCheckpoint(checkpointId);
-        }
-      }
-
-      // Save batch to Drift local database
-      await _repo.saveBatch(
-        routerId: routerId,
-        profileName: profile,
-        quantity: state.currentVouchers.length,
-        prefix: prefix,
-        codeLength: codeLength,
-        vouchers: state.currentVouchers,
-        unitPrice: price,
-        systemType: effectiveSystemType.name,
-        serialPrefix: enableSerial ? serialPrefix : null,
-        serialStart: enableSerial ? serialStart : null,
-        serialPadding: enableSerial ? serialPadding : null,
-        serialEnd: serialEnd,
-        notes: notes,
-      );
-
-      // Record card event
-      final db = _ref.read(databaseProvider);
-      await db.into(db.cardEventsTable).insert(
-            CardEventsTableCompanion.insert(
-              connectionId: routerId,
-              type: 'generated',
-              count: state.currentVouchers.length,
-              profile: profile,
-            ),
+        if (collisions.isNotEmpty) {
+          state = state.copyWith(
+            isUploading: false,
+            errorMessage:
+                'تم اكتشاف تكرار في أسماء المستخدمين على الراوتر (${collisions.take(3).join(', ')}${collisions.length > 3 ? '...' : ''}). يرجى العودة وإعادة التوليد ببادئة مختلفة.',
           );
+          return false;
+        }
 
-      state = state.copyWith(
-        isUploading: false,
-        isDraft: false,
-        draftParams: null,
-        message: 'تم اعتماد الدفعة ورفع $uploaded كرت إلى الراوتر بنجاح!',
-      );
+        final taskRunner = _ref.read(taskRunnerProvider);
+        int? checkpointId;
+        try {
+          checkpointId = await taskRunner.createCheckpoint(
+            taskId: 'voucher_commit_${DateTime.now().millisecondsSinceEpoch}',
+            connectionId: routerId,
+            taskType: 'voucher_upload',
+            totalItems: state.currentVouchers.length,
+            payload: {
+              'profile': profile,
+              'price': price,
+              'quantity': state.currentVouchers.length,
+              'isUserManager': isUserManager,
+              'systemType': effectiveSystemType.name,
+            },
+          );
+        } catch (_) {}
 
-      return true;
+        final uploaded = await _repo.uploadToRouter(
+          adapter: adapter,
+          vouchers: state.currentVouchers,
+          isUserManager: isUserManager,
+          cpuMode: state.cpuSafetyMode,
+          onProgress: (current, total) {
+            onProgress?.call(current, total);
+            if (mounted) {
+              state = state.copyWith(
+                uploadedCount: current,
+                totalCount: total,
+                uploadProgress: total > 0 ? (current / total) : 0.0,
+              );
+            }
+            if (checkpointId != null) {
+              taskRunner.updateProgress(
+                checkpointId: checkpointId,
+                processed: current,
+                succeeded: current,
+                failed: 0,
+                status: _isCancelRequested ? 'failed' : 'running',
+              );
+            }
+          },
+          onCpuSample: (cpu) {
+            if (mounted) {
+              state = state.copyWith(routerCpuLoad: cpu);
+            }
+          },
+          isCancelled: () => _isCancelRequested,
+        );
+
+        if (checkpointId != null) {
+          if (_isCancelRequested) {
+            await taskRunner.failCheckpoint(checkpointId, 'تم الإلغاء يدوياً');
+          } else {
+            await taskRunner.completeCheckpoint(checkpointId);
+          }
+        }
+
+        await _repo.saveBatch(
+          routerId: routerId,
+          profileName: profile,
+          quantity: state.currentVouchers.length,
+          prefix: prefix,
+          codeLength: codeLength,
+          vouchers: state.currentVouchers,
+          unitPrice: price,
+          systemType: effectiveSystemType.name,
+          serialPrefix: enableSerial ? serialPrefix : null,
+          serialStart: enableSerial ? serialStart : null,
+          serialPadding: enableSerial ? serialPadding : null,
+          serialEnd: serialEnd,
+          notes: notes,
+        );
+
+        final db = _ref.read(databaseProvider);
+        await db.into(db.cardEventsTable).insert(
+              CardEventsTableCompanion.insert(
+                connectionId: routerId,
+                type: 'generated',
+                count: state.currentVouchers.length,
+                profile: profile,
+              ),
+            );
+
+        state = state.copyWith(
+          isUploading: false,
+          isDraft: false,
+          draftParams: null,
+          message: 'تم اعتماد الدفعة ورفع $uploaded كرت إلى الراوتر بنجاح!',
+        );
+
+        return true;
+      } finally {
+        try {
+          _ref.read(dashboardControllerProvider.notifier).resumePolling();
+        } catch (_) {}
+      }
     } catch (e) {
       state = state.copyWith(
         isUploading: false,

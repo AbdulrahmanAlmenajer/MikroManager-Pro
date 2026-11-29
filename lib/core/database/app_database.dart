@@ -69,7 +69,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.connection);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration {
@@ -80,6 +80,8 @@ class AppDatabase extends _$AppDatabase {
             'CREATE INDEX IF NOT EXISTS idx_card_sales_conn_user ON card_sales(connection_id, username);');
         await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_usage_obs_conn_card ON usage_observations(connection_id, card_name);');
+        await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_usage_obs_first_seen ON usage_observations(connection_id, first_seen_at);');
         await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_voucher_batches_router ON voucher_batches(router_id);');
         await customStatement(
@@ -205,6 +207,21 @@ class AppDatabase extends _$AppDatabase {
               voucherBatchesTable, voucherBatchesTable.serialPadding);
           await m.addColumn(
               voucherBatchesTable, voucherBatchesTable.serialEnd);
+        }
+        if (from < 6) {
+          // v6.0 -- AP auto-discovery metadata & UM usage/GB/AP tracking
+          await m.addColumn(apDevicesTable, apDevicesTable.macAddress);
+          await m.addColumn(apDevicesTable, apDevicesTable.interfaceName);
+          await m.addColumn(apDevicesTable, apDevicesTable.isAutoDiscovered);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.lastSeenAt);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.bytesIn);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.bytesOut);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.uptimeText);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.apId);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.apName);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.userMac);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.userIp);
+          await m.addColumn(usageObservationsTable, usageObservationsTable.unitPrice);
         }
       },
     );

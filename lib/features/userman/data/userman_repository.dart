@@ -25,14 +25,18 @@ class UsermanRepository {
   Future<List<UmProfileModel>> getParsedProfiles(
     RouterOsAdapter adapter, {
     Map<String, double> localPrices = const {},
+    List<Map<String, dynamic>>? rawProfiles,
+    List<Map<String, dynamic>>? rawUsers,
+    List<Map<String, dynamic>>? rawSessions,
   }) async {
-    final rawProfiles = await adapter.getUserManagerProfiles();
-    final rawUsers = await adapter.getUserManagerUsers();
-    final rawSessions = await adapter.getUserManagerSessions(activeOnly: true);
+    final profiles = rawProfiles ?? await adapter.getUserManagerProfiles();
+    final users = rawUsers ?? await adapter.getUserManagerUsers();
+    final sessions =
+        rawSessions ?? await adapter.getUserManagerSessions(activeOnly: true);
 
     // Count users per profile
     final Map<String, int> usersCountMap = {};
-    for (final u in rawUsers) {
+    for (final u in users) {
       final prof = u['actual-profile']?.toString() ??
           u['profile']?.toString() ??
           u['group']?.toString() ??
@@ -42,7 +46,7 @@ class UsermanRepository {
 
     // Count active sessions per profile (by matching user to profile)
     final Map<String, String> userToProfile = {};
-    for (final u in rawUsers) {
+    for (final u in users) {
       final name = u['username']?.toString() ?? u['name']?.toString() ?? '';
       final prof = u['actual-profile']?.toString() ??
           u['profile']?.toString() ??
@@ -54,13 +58,15 @@ class UsermanRepository {
     }
 
     final Map<String, int> activeSessionsMap = {};
-    for (final s in rawSessions) {
+    for (final s in sessions) {
+      final active = s['active']?.toString().toLowerCase();
+      if (active != 'true' && active != 'yes') continue;
       final user = s['user']?.toString() ?? '';
       final prof = userToProfile[user] ?? 'default';
       activeSessionsMap[prof] = (activeSessionsMap[prof] ?? 0) + 1;
     }
 
-    return rawProfiles.map((map) {
+    return profiles.map((map) {
       final name = map['name']?.toString() ?? '';
       final fallbackPrice = localPrices[name];
       return UmProfileModel.fromMap(

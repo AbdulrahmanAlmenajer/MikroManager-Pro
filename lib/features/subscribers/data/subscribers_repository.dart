@@ -1,5 +1,7 @@
+import '../../../core/database/app_database.dart';
 import '../../../core/network/routeros_adapter.dart';
 import '../../../core/utils/audit_logger.dart';
+import '../../../core/utils/mikrotik_date_parser.dart';
 
 enum SubscriberType {
   hotspot,
@@ -23,6 +25,10 @@ class SubscriberModel {
   final String? limitUptime;
   final int limitBytesTotal;
   final String? comment;
+  final DateTime? firstUsedAt;
+  final DateTime? lastUsedAt;
+  final int? apId;
+  final String? apName;
 
   const SubscriberModel({
     required this.id,
@@ -40,7 +46,19 @@ class SubscriberModel {
     this.limitUptime,
     this.limitBytesTotal = 0,
     this.comment,
+    this.firstUsedAt,
+    this.lastUsedAt,
+    this.apId,
+    this.apName,
   });
+
+  int get totalBytes => bytesIn + bytesOut;
+
+  bool get hasAnyUsage =>
+      isActive ||
+      totalBytes > 0 ||
+      (uptime != null && uptime!.isNotEmpty && uptime != '0s') ||
+      firstUsedAt != null;
 
   bool get isExpired {
     if (limitBytesTotal > 0 && (bytesIn + bytesOut) >= limitBytesTotal) {
@@ -108,7 +126,11 @@ class SubscribersRepository {
 
   /// Fetch Hotspot users and match with active sessions
   Future<List<SubscriberModel>> getHotspotSubscribers(
-      RouterOsAdapter adapter) async {
+    RouterOsAdapter adapter, {
+    List<ApDevicesTableData> knownAps = const [],
+    Map<String, String> macToInterface = const {},
+    Map<String, ApDevicesTableData> cachedMacToAp = const {},
+  }) async {
     final usersRes = await adapter.getHotspotUsers();
     final activeRes = await adapter.getHotspotActive();
 
@@ -127,6 +149,17 @@ class SubscribersRepository {
       final bOut = int.tryParse(u['bytes-out']?.toString() ?? '0') ?? 0;
       final limitBytes =
           int.tryParse(u['limit-bytes-total']?.toString() ?? '0') ?? 0;
+      final ip = active?['address']?.toString() ?? u['address']?.toString();
+      final mac = active?['mac-address']?.toString() ?? u['mac-address']?.toString();
+      final comment = u['comment']?.toString();
+      final apMatch = _resolveApForClient(
+        ip: ip,
+        mac: mac,
+        comment: comment,
+        knownAps: knownAps,
+        macToInterface: macToInterface,
+        cachedMacToAp: cachedMacToAp,
+      );
 
       return SubscriberModel(
         id: u['.id']?.toString() ?? '',
@@ -137,55 +170,330 @@ class SubscribersRepository {
         isDisabled: u['disabled']?.toString() == 'true' ||
             u['disabled']?.toString() == 'yes',
         isActive: active != null,
-        ipAddress: active?['address']?.toString() ?? u['address']?.toString(),
-        macAddress:
-            active?['mac-address']?.toString() ?? u['mac-address']?.toString(),
+        ipAddress: ip,
+        macAddress: mac,
         uptime: active?['uptime']?.toString() ?? u['uptime']?.toString(),
         bytesIn: bIn,
         bytesOut: bOut,
         limitUptime: u['limit-uptime']?.toString(),
         limitBytesTotal: limitBytes,
-        comment: u['comment']?.toString(),
+        comment: comment,
+        apId: apMatch?.id,
+        apName: apMatch?.name,
       );
     }).toList();
   }
 
-  /// Fetch User Manager users and active sessions
-  Future<List<SubscriberModel>> getUserManSubscribers(
-      RouterOsAdapter adapter) async {
-    final usersRes = await adapter.getUserManagerUsers();
-    final sessionsRes = await adapter.getUserManagerSessions();
+  /// Lightweight fetch of MAC->Interface mappings (bridge hosts, ARP, wireless)
+  /// Safe even for read-restricted accounts (errors silently fall back to empty maps).
+  Future<({Map<String, String> macToInterface, Map<String, String> ipToMac})>
+      fetchNetworkTopologyMaps(RouterOsAdapter adapter) async {
+    final Map<String, String> macToInterface = {};
+    final Map<String, String> ipToMac = {};
 
-    final activeSessions = <String, Map<String, dynamic>>{};
-    for (final s in sessionsRes) {
-      final u = s['user']?.toString() ?? '';
-      if (u.isNotEmpty && s['active'] != 'false') {
-        activeSessions[u] = s;
+    // 1. Hotspot hosts often preserve bridge-port & mac-address
+    try {
+      final hsHosts = await adapter.executeSentence(
+        withProplist(['/ip/hotspot/host/print'], 'mac-address,address,to-address,bridge-port,server'),
+        commandTimeout: const Duration(seconds: 10),
+      );
+      if (hsHosts.isSuccess) {
+        for (final h in hsHosts.data) {
+          final mac = (h['mac-address'] ?? '').toUpperCase();
+          final ip = h['to-address'] ?? h['address'] ?? '';
+          final port = h['bridge-port'] ?? '';
+          if (mac.isNotEmpty) {
+            if (port.isNotEmpty) macToInterface[mac] = port;
+            if (ip.isNotEmpty) ipToMac[ip] = mac;
+          }
+        }
       }
+    } catch (_) {}
+
+    // 2. Bridge host table (mac -> on-interface)
+    try {
+      final bridgeHosts = await adapter.executeSentence(
+        withProplist(['/interface/bridge/host/print'], 'mac-address,on-interface,interface'),
+        commandTimeout: const Duration(seconds: 10),
+      );
+      if (bridgeHosts.isSuccess) {
+        for (final row in bridgeHosts.data) {
+          final mac = (row['mac-address'] ?? '').toUpperCase();
+          final iface = row['on-interface'] ?? row['interface'] ?? '';
+          if (mac.isNotEmpty && iface.isNotEmpty) {
+            macToInterface.putIfAbsent(mac, () => iface);
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 3. ARP table (ip -> mac & interface)
+    try {
+      final arp = await adapter.executeSentence(
+        withProplist(['/ip/arp/print'], 'address,mac-address,interface'),
+        commandTimeout: const Duration(seconds: 8),
+      );
+      if (arp.isSuccess) {
+        for (final row in arp.data) {
+          final mac = (row['mac-address'] ?? '').toUpperCase();
+          final ip = row['address'] ?? '';
+          final iface = row['interface'] ?? '';
+          if (mac.isNotEmpty) {
+            if (ip.isNotEmpty) ipToMac.putIfAbsent(ip, () => mac);
+            if (iface.isNotEmpty) macToInterface.putIfAbsent(mac, () => iface);
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 4. Local wireless registration table
+    try {
+      final reg = await adapter.executeSentence(
+        withProplist(['/interface/wireless/registration-table/print'], 'mac-address,interface'),
+        commandTimeout: const Duration(seconds: 6),
+      );
+      if (reg.isSuccess) {
+        for (final row in reg.data) {
+          final mac = (row['mac-address'] ?? '').toUpperCase();
+          final iface = row['interface'] ?? '';
+          if (mac.isNotEmpty && iface.isNotEmpty) {
+            macToInterface[mac] = iface;
+          }
+        }
+      }
+    } catch (_) {}
+
+    return (macToInterface: macToInterface, ipToMac: ipToMac);
+  }
+
+  /// Fetch User Manager users and aggregate ALL historical & active sessions
+  /// so bytes used, exact session dates, MACs, IPs, and broadcast APs are accurate.
+  Future<List<SubscriberModel>> getUserManSubscribers(
+    RouterOsAdapter adapter, {
+    List<ApDevicesTableData> knownAps = const [],
+    Map<String, String> macToInterface = const {},
+    Map<String, String> ipToMac = const {},
+    Map<String, ApDevicesTableData> cachedMacToAp = const {},
+    List<Map<String, dynamic>>? preloadedUsers,
+    List<Map<String, dynamic>>? preloadedSessions,
+  }) async {
+    final usersRes = preloadedUsers ?? await adapter.getUserManagerUsers();
+    List<Map<String, dynamic>> sessionsRes = const [];
+    try {
+      sessionsRes = preloadedSessions ?? await adapter.getUserManagerSessions();
+    } catch (_) {
+      sessionsRes = const [];
+    }
+
+    // Active Hotspot map supplements real-time IP/MAC for UM RADIUS hotspot sessions
+    final Map<String, Map<String, dynamic>> hotspotActiveMap = {};
+    try {
+      final hsActive = await adapter.getHotspotActive();
+      for (final h in hsActive) {
+        final uname = h['user']?.toString() ?? '';
+        if (uname.isNotEmpty) hotspotActiveMap[uname] = h;
+      }
+    } catch (_) {}
+
+    // Aggregate all sessions (active + historical) per username
+    final Map<String, _UmSessionAggregate> sessionAggMap = {};
+    for (final s in sessionsRes) {
+      final uname = s['user']?.toString() ?? '';
+      if (uname.isEmpty) continue;
+
+      final agg = sessionAggMap.putIfAbsent(uname, () => _UmSessionAggregate());
+      final dl = int.tryParse(s['download']?.toString() ?? '0') ?? 0;
+      final ul = int.tryParse(s['upload']?.toString() ?? '0') ?? 0;
+      agg.totalDownload += dl;
+      agg.totalUpload += ul;
+      agg.sessionCount++;
+
+      final isActiveSession =
+          s['active']?.toString() == 'true' || s['active']?.toString() == 'yes';
+      if (isActiveSession) {
+        agg.isActive = true;
+      }
+
+      final startDt = MikrotikDateParser.parseDateTime(
+        s['from-time']?.toString() ?? s['started']?.toString(),
+      );
+      final endDt = MikrotikDateParser.parseDateTime(
+        s['till-time']?.toString() ?? s['ended']?.toString(),
+      );
+
+      if (startDt != null) {
+        if (agg.firstStarted == null || startDt.isBefore(agg.firstStarted!)) {
+          agg.firstStarted = startDt;
+        }
+        if (agg.lastSeen == null || startDt.isAfter(agg.lastSeen!)) {
+          agg.lastSeen = startDt;
+        }
+      }
+      if (endDt != null) {
+        if (agg.lastSeen == null || endDt.isAfter(agg.lastSeen!)) {
+          agg.lastSeen = endDt;
+        }
+      }
+
+      final uptimeStr = s['uptime']?.toString() ?? '';
+      if (uptimeStr.isNotEmpty) {
+        agg.totalUptimeSeconds +=
+            MikrotikDateParser.parseUptimeSeconds(uptimeStr);
+        agg.latestUptime = uptimeStr;
+      }
+
+      final sMac = (s['calling-station-id']?.toString() ?? '').trim();
+      final sIp = (s['user-ip']?.toString() ??
+              s['user-address']?.toString() ??
+              s['host-ip']?.toString() ??
+              '')
+          .trim();
+      if (sMac.isNotEmpty) agg.latestMac = sMac;
+      if (sIp.isNotEmpty && sIp != '0.0.0.0') agg.latestIp = sIp;
+    }
+
+    // For v7, /user-manager/user/print doesn't always carry active-profile on user record
+    final Map<String, String> v7UserProfileMap = {};
+    if (adapter.isV7 && adapter is RouterOsBinaryAdapter) {
+      try {
+        final ups = await adapter.umV7.getUserProfiles();
+        for (final up in ups) {
+          final uname = up['user']?.toString() ?? '';
+          final prof = up['profile']?.toString() ?? '';
+          if (uname.isNotEmpty && prof.isNotEmpty) {
+            v7UserProfileMap[uname] = prof;
+          }
+        }
+      } catch (_) {}
     }
 
     return usersRes.map((u) {
       final name = u['username']?.toString() ?? u['name']?.toString() ?? '';
-      final session = activeSessions[name];
+      final agg = sessionAggMap[name];
+      final hsActive = hotspotActiveMap[name];
+
+      final userDl = int.tryParse(u['download-used']?.toString() ?? '0') ?? 0;
+      final userUl = int.tryParse(u['upload-used']?.toString() ?? '0') ?? 0;
+      final sessionDl = agg?.totalDownload ?? 0;
+      final sessionUl = agg?.totalUpload ?? 0;
+
+      // Prefer whichever byte count is fuller (v6 stores cumulative on user; v7 stores on sessions)
+      final effectiveIn = userDl > sessionDl ? userDl : sessionDl;
+      final effectiveOut = userUl > sessionUl ? userUl : sessionUl;
+
+      final userUptime = u['uptime-used']?.toString();
+      final effectiveUptime = (userUptime != null &&
+              userUptime.isNotEmpty &&
+              userUptime != '0s')
+          ? userUptime
+          : (agg?.formattedTotalUptime ?? hsActive?['uptime']?.toString());
+
+      final effectiveIp = hsActive?['address']?.toString() ?? agg?.latestIp;
+      var effectiveMac = hsActive?['mac-address']?.toString() ??
+          agg?.latestMac ??
+          u['caller-id']?.toString();
+      if ((effectiveMac == null || effectiveMac.isEmpty) &&
+          effectiveIp != null &&
+          ipToMac.containsKey(effectiveIp)) {
+        effectiveMac = ipToMac[effectiveIp];
+      }
+
+      final profile = u['actual-profile']?.toString() ??
+          v7UserProfileMap[name] ??
+          u['profile']?.toString() ??
+          u['group']?.toString() ??
+          'default';
+      final comment = u['comment']?.toString();
+
+      final apMatch = _resolveApForClient(
+        ip: effectiveIp,
+        mac: effectiveMac,
+        comment: comment,
+        knownAps: knownAps,
+        macToInterface: macToInterface,
+        cachedMacToAp: cachedMacToAp,
+      );
+
+      final isActive = (agg?.isActive ?? false) || (hsActive != null);
 
       return SubscriberModel(
         id: u['.id']?.toString() ?? '',
         username: name,
         password: u['password']?.toString(),
-        profile: u['actual-profile']?.toString() ??
-            u['profile']?.toString() ??
-            'default',
+        profile: profile,
         type: SubscriberType.userMan,
         isDisabled: u['disabled']?.toString() == 'true' ||
             u['disabled']?.toString() == 'yes',
-        isActive: session != null,
-        ipAddress: session?['nas-ip-address']?.toString() ??
-            session?['host-ip']?.toString(),
-        macAddress: session?['calling-station-id']?.toString(),
-        uptime: session?['uptime']?.toString(),
-        comment: u['comment']?.toString(),
+        isActive: isActive,
+        ipAddress: effectiveIp,
+        macAddress: effectiveMac,
+        uptime: effectiveUptime,
+        bytesIn: effectiveIn,
+        bytesOut: effectiveOut,
+        comment: comment,
+        firstUsedAt: agg?.firstStarted,
+        lastUsedAt: agg?.lastSeen,
+        apId: apMatch?.id,
+        apName: apMatch?.name,
       );
     }).toList();
+  }
+
+  ApDevicesTableData? _resolveApForClient({
+    required String? ip,
+    required String? mac,
+    required String? comment,
+    required List<ApDevicesTableData> knownAps,
+    required Map<String, String> macToInterface,
+    required Map<String, ApDevicesTableData> cachedMacToAp,
+  }) {
+    if (knownAps.isEmpty && cachedMacToAp.isEmpty) return null;
+
+    // 1. Direct comment correlation
+    final cLower = comment?.toLowerCase() ?? '';
+    if (cLower.isNotEmpty) {
+      for (final ap in knownAps) {
+        if (cLower.contains(ap.name.toLowerCase()) ||
+            (ap.ip.isNotEmpty && cLower.contains(ap.ip))) {
+          return ap;
+        }
+      }
+    }
+
+    // 2. MAC -> Router interface correlation
+    final macUpper = (mac ?? '').toUpperCase();
+    if (macUpper.isNotEmpty) {
+      final iface = macToInterface[macUpper];
+      if (iface != null && iface.isNotEmpty) {
+        final ifaceMatches = knownAps
+            .where((a) => (a.interfaceName ?? '').toLowerCase() == iface.toLowerCase())
+            .toList();
+        if (ifaceMatches.length == 1) {
+          return ifaceMatches.first;
+        }
+      }
+      // 3. Cached MAC->AP match
+      if (cachedMacToAp.containsKey(macUpper)) {
+        return cachedMacToAp[macUpper];
+      }
+    }
+
+    // 4. Subnet (/24) IP correlation
+    if (ip != null && ip.isNotEmpty) {
+      final ipParts = ip.split('.');
+      if (ipParts.length == 4) {
+        final prefix = '${ipParts[0]}.${ipParts[1]}.${ipParts[2]}';
+        for (final ap in knownAps) {
+          final apParts = ap.ip.split('.');
+          if (apParts.length == 4 &&
+              '${apParts[0]}.${apParts[1]}.${apParts[2]}' == prefix) {
+            return ap;
+          }
+        }
+      }
+    }
+
+    return null;
   }
 
   /// Fetch PPPoE secrets and active sessions
@@ -442,5 +750,28 @@ class SubscribersRepository {
       return '${(mb / 1024).toStringAsFixed(2)} GB';
     }
     return '${mb.toStringAsFixed(1)} MB';
+  }
+}
+
+class _UmSessionAggregate {
+  int totalDownload = 0;
+  int totalUpload = 0;
+  int sessionCount = 0;
+  bool isActive = false;
+  DateTime? firstStarted;
+  DateTime? lastSeen;
+  String? latestMac;
+  String? latestIp;
+  String? latestUptime;
+  int totalUptimeSeconds = 0;
+
+  String? get formattedTotalUptime {
+    if (totalUptimeSeconds <= 0) return latestUptime;
+    final h = totalUptimeSeconds ~/ 3600;
+    final m = (totalUptimeSeconds % 3600) ~/ 60;
+    final s = totalUptimeSeconds % 60;
+    if (h > 0) return '${h}h${m}m';
+    if (m > 0) return '${m}m${s}s';
+    return '${s}s';
   }
 }

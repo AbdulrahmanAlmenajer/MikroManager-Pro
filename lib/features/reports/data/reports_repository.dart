@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/utils/mikrotik_date_parser.dart';
 import '../../subscribers/data/subscribers_repository.dart';
 
 class SalesSummary {
@@ -49,14 +50,106 @@ class HonestStockSummary {
   });
 }
 
+enum ReportPeriodFilter {
+  today,
+  yesterday,
+  thisWeek,
+  thisMonth,
+  customDay,
+  customRange,
+  all,
+}
+
+class ApUsageBreakdown {
+  final int? apId;
+  final String apName;
+  final int cardsCount;
+  final double totalSales;
+  final int totalBytes;
+
+  const ApUsageBreakdown({
+    this.apId,
+    required this.apName,
+    required this.cardsCount,
+    required this.totalSales,
+    required this.totalBytes,
+  });
+
+  String get formattedGb => MikrotikDateParser.formatGigabytes(totalBytes);
+}
+
+class CardUsageReportItem {
+  final String cardName;
+  final String profile;
+  final String cardType; // 'usermanager' | 'hotspot'
+  final DateTime usedAt;
+  final DateTime? lastSeenAt;
+  final bool dateIsApproximate;
+  final int bytesIn;
+  final int bytesOut;
+  final String? uptimeText;
+  final int? apId;
+  final String apName;
+  final String? userMac;
+  final String? userIp;
+  final double price;
+  final bool isCurrentlyActive;
+
+  const CardUsageReportItem({
+    required this.cardName,
+    required this.profile,
+    required this.cardType,
+    required this.usedAt,
+    this.lastSeenAt,
+    this.dateIsApproximate = false,
+    this.bytesIn = 0,
+    this.bytesOut = 0,
+    this.uptimeText,
+    this.apId,
+    this.apName = 'غير محدد',
+    this.userMac,
+    this.userIp,
+    this.price = 0.0,
+    this.isCurrentlyActive = false,
+  });
+
+  int get totalBytes => bytesIn + bytesOut;
+  String get formattedGb => MikrotikDateParser.formatDataSize(totalBytes);
+}
+
+class PeriodUsageReport {
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final int totalCardsUsed;
+  final double totalRevenue;
+  final int totalBytesUsed;
+  final List<ApUsageBreakdown> byAccessPoint;
+  final List<CardUsageReportItem> items;
+
+  const PeriodUsageReport({
+    this.startDate,
+    this.endDate,
+    required this.totalCardsUsed,
+    required this.totalRevenue,
+    required this.totalBytesUsed,
+    required this.byAccessPoint,
+    required this.items,
+  });
+
+  String get formattedTotalGb =>
+      MikrotikDateParser.formatGigabytes(totalBytesUsed);
+}
+
 class HonestSalesPeriod {
   final int cardsCount;
   final double totalEstimatedAmount;
+  final int totalBytes;
   final bool hasApproximateDates;
 
   const HonestSalesPeriod({
     required this.cardsCount,
     required this.totalEstimatedAmount,
+    this.totalBytes = 0,
     this.hasApproximateDates = false,
   });
 }
@@ -132,6 +225,8 @@ class HonestReportData {
   final HonestEstimatedSales sales;
   final HonestPaymentsSummary payments;
   final HonestComparisonSummary comparison;
+  final List<UsageObservationsTableData> allObservations;
+  final Set<String> activeUsernames;
   final List<CardSalesTableData> recordedSales;
   final double totalRecordedSalesRevenue;
   final Map<String, double> profilePrices;
@@ -142,6 +237,8 @@ class HonestReportData {
     required this.sales,
     required this.payments,
     required this.comparison,
+    this.allObservations = const [],
+    this.activeUsernames = const {},
     this.recordedSales = const [],
     this.totalRecordedSalesRevenue = 0.0,
     required this.profilePrices,
@@ -265,6 +362,7 @@ class ReportsRepository {
   Future<int> recordUsageObservations({
     required int connectionId,
     required List<SubscriberModel> subscribers,
+    Map<String, double> profilePrices = const {},
     bool isInitialSync = false,
   }) async {
     int newlyObserved = 0;
@@ -272,42 +370,126 @@ class ReportsRepository {
     final existingRows = await (_db.select(_db.usageObservationsTable)
           ..where((t) => t.connectionId.equals(connectionId)))
         .get();
-    final Set<String> observedCardNames =
-        existingRows.map((r) => r.cardName).toSet();
+    final Map<String, UsageObservationsTableData> existingMap = {
+      for (final r in existingRows) r.cardName: r,
+    };
 
     final List<UsageObservationsTableCompanion> toInsert = [];
+    final List<({int id, UsageObservationsTableCompanion data})> toUpdate = [];
     final now = DateTime.now();
 
     for (final s in subscribers) {
       final hasUptime =
           s.uptime != null && s.uptime!.isNotEmpty && s.uptime != '0s';
       final hasTraffic = (s.bytesIn + s.bytesOut) > 0;
+      final hasUsage = hasUptime || hasTraffic || s.isActive || s.firstUsedAt != null;
 
-      if (hasUptime || hasTraffic) {
-        if (!observedCardNames.contains(s.username)) {
-          final isApproximate = isInitialSync || s.isExpired;
-          final cardType =
-              s.type == SubscriberType.userMan ? 'usermanager' : 'hotspot';
+      if (!hasUsage) continue;
 
-          toInsert.add(
-            UsageObservationsTableCompanion.insert(
-              connectionId: connectionId,
-              cardName: s.username,
-              profile: s.profile,
-              cardType: Value(cardType),
-              firstSeenAt: Value(now),
-              dateIsApproximate: Value(isApproximate),
+      final effectiveFirstSeen = s.firstUsedAt ?? now;
+      final isApproximate =
+          s.firstUsedAt == null && (isInitialSync || s.isExpired);
+      final cardType =
+          s.type == SubscriberType.userMan ? 'usermanager' : 'hotspot';
+      final unitPrice = profilePrices[s.profile] ?? 0.0;
+
+      final existing = existingMap[s.username];
+      if (existing == null) {
+        toInsert.add(
+          UsageObservationsTableCompanion.insert(
+            connectionId: connectionId,
+            cardName: s.username,
+            profile: s.profile,
+            cardType: Value(cardType),
+            firstSeenAt: Value(effectiveFirstSeen),
+            lastSeenAt: Value(s.lastUsedAt ?? effectiveFirstSeen),
+            dateIsApproximate: Value(isApproximate),
+            bytesIn: Value(s.bytesIn),
+            bytesOut: Value(s.bytesOut),
+            uptimeText: Value(s.uptime),
+            apId: Value(s.apId),
+            apName: Value(s.apName),
+            userMac: Value(s.macAddress),
+            userIp: Value(s.ipAddress),
+            unitPrice: Value(unitPrice),
+          ),
+        );
+        existingMap[s.username] = UsageObservationsTableData(
+          id: -1,
+          connectionId: connectionId,
+          cardName: s.username,
+          profile: s.profile,
+          cardType: cardType,
+          firstSeenAt: effectiveFirstSeen,
+          lastSeenAt: s.lastUsedAt ?? effectiveFirstSeen,
+          dateIsApproximate: isApproximate,
+          bytesIn: s.bytesIn,
+          bytesOut: s.bytesOut,
+          uptimeText: s.uptime,
+          apId: s.apId,
+          apName: s.apName,
+          userMac: s.macAddress,
+          userIp: s.ipAddress,
+          unitPrice: unitPrice,
+        );
+        newlyObserved++;
+      } else if (existing.id > 0) {
+        // Refresh bytes, uptime, AP info, price, or true router timestamp
+        final newFirst = (s.firstUsedAt != null &&
+                (existing.dateIsApproximate ||
+                    s.firstUsedAt!.isBefore(existing.firstSeenAt)))
+            ? s.firstUsedAt!
+            : existing.firstSeenAt;
+        final bestBytesIn =
+            s.bytesIn > existing.bytesIn ? s.bytesIn : existing.bytesIn;
+        final bestBytesOut =
+            s.bytesOut > existing.bytesOut ? s.bytesOut : existing.bytesOut;
+        final bestApId = s.apId ?? existing.apId;
+        final bestApName = s.apName ?? existing.apName;
+        final bestPrice = unitPrice > 0 ? unitPrice : existing.unitPrice;
+        final changed = bestBytesIn != existing.bytesIn ||
+            bestBytesOut != existing.bytesOut ||
+            bestApId != existing.apId ||
+            bestApName != existing.apName ||
+            newFirst != existing.firstSeenAt ||
+            (s.uptime != null && s.uptime != existing.uptimeText) ||
+            (bestPrice != existing.unitPrice);
+
+        if (changed) {
+          toUpdate.add((
+            id: existing.id,
+            data: UsageObservationsTableCompanion(
+              profile: Value(s.profile),
+              firstSeenAt: Value(newFirst),
+              lastSeenAt: Value(s.lastUsedAt ?? existing.lastSeenAt ?? now),
+              dateIsApproximate: Value(
+                  s.firstUsedAt != null ? false : existing.dateIsApproximate),
+              bytesIn: Value(bestBytesIn),
+              bytesOut: Value(bestBytesOut),
+              uptimeText: Value(s.uptime ?? existing.uptimeText),
+              apId: Value(bestApId),
+              apName: Value(bestApName),
+              userMac: Value(s.macAddress ?? existing.userMac),
+              userIp: Value(s.ipAddress ?? existing.userIp),
+              unitPrice: Value(bestPrice),
             ),
-          );
-          observedCardNames.add(s.username);
-          newlyObserved++;
+          ));
         }
       }
     }
 
-    if (toInsert.isNotEmpty) {
+    if (toInsert.isNotEmpty || toUpdate.isNotEmpty) {
       await _db.batch((batch) {
-        batch.insertAll(_db.usageObservationsTable, toInsert);
+        if (toInsert.isNotEmpty) {
+          batch.insertAll(_db.usageObservationsTable, toInsert);
+        }
+        for (final u in toUpdate) {
+          batch.update(
+            _db.usageObservationsTable,
+            u.data,
+            where: (t) => t.id.equals(u.id),
+          );
+        }
       });
     }
 
@@ -522,6 +704,169 @@ class ReportsRepository {
               t.firstSeenAt.isSmallerThanValue(cutoff)))
         .go();
   }
+
+  /// Resolves [startDate, endDate] bounds cleanly for period filters.
+  static ({DateTime? start, DateTime? end}) resolvePeriodBounds(
+    ReportPeriodFilter filter, {
+    DateTime? now,
+    DateTime? customStart,
+    DateTime? customEnd,
+  }) {
+    final refNow = now ?? DateTime.now();
+    switch (filter) {
+      case ReportPeriodFilter.today:
+        final s = DateTime(refNow.year, refNow.month, refNow.day);
+        final e = DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
+        return (start: s, end: e);
+      case ReportPeriodFilter.yesterday:
+        final y = refNow.subtract(const Duration(days: 1));
+        final s = DateTime(y.year, y.month, y.day);
+        final e = DateTime(y.year, y.month, y.day, 23, 59, 59, 999);
+        return (start: s, end: e);
+      case ReportPeriodFilter.thisWeek:
+        final w = refNow.subtract(const Duration(days: 6));
+        final s = DateTime(w.year, w.month, w.day);
+        final e = DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
+        return (start: s, end: e);
+      case ReportPeriodFilter.thisMonth:
+        final s = DateTime(refNow.year, refNow.month, 1);
+        final e = DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
+        return (start: s, end: e);
+      case ReportPeriodFilter.customDay:
+        final d = customStart ?? refNow;
+        final s = DateTime(d.year, d.month, d.day);
+        final e = DateTime(d.year, d.month, d.day, 23, 59, 59, 999);
+        return (start: s, end: e);
+      case ReportPeriodFilter.customRange:
+        final dStart = customStart ?? refNow.subtract(const Duration(days: 7));
+        final dEnd = customEnd ?? refNow;
+        final s = DateTime(dStart.year, dStart.month, dStart.day);
+        final e = DateTime(dEnd.year, dEnd.month, dEnd.day, 23, 59, 59, 999);
+        return (start: s, end: e);
+      case ReportPeriodFilter.all:
+        return (start: null, end: null);
+    }
+  }
+
+  /// Pure computational builder for User Manager / Hotspot period & AP usage reports.
+  static PeriodUsageReport buildPeriodUsageReport({
+    required List<UsageObservationsTableData> observations,
+    required Map<String, double> profilePrices,
+    Set<String> activeUsernames = const {},
+    ReportPeriodFilter period = ReportPeriodFilter.today,
+    DateTime? customStart,
+    DateTime? customEnd,
+    String systemFilter = 'usermanager', // 'usermanager' | 'hotspot' | 'all'
+    String? apFilter, // AP name filter, or null for all APs
+    String searchQuery = '',
+    DateTime? now,
+  }) {
+    final bounds = resolvePeriodBounds(
+      period,
+      now: now,
+      customStart: customStart,
+      customEnd: customEnd,
+    );
+    final q = searchQuery.trim().toLowerCase();
+
+    final List<CardUsageReportItem> items = [];
+    final Map<String, _ApAgg> apAggMap = {};
+    double totalRevenue = 0.0;
+    int totalBytes = 0;
+
+    for (final o in observations) {
+      if (systemFilter != 'all' && o.cardType != systemFilter) continue;
+
+      if (bounds.start != null && o.firstSeenAt.isBefore(bounds.start!)) {
+        continue;
+      }
+      if (bounds.end != null && o.firstSeenAt.isAfter(bounds.end!)) {
+        continue;
+      }
+
+      final resolvedApName =
+          (o.apName != null && o.apName!.trim().isNotEmpty) ? o.apName!.trim() : 'غير محدد';
+
+      if (apFilter != null && apFilter.isNotEmpty && resolvedApName != apFilter) {
+        continue;
+      }
+
+      if (q.isNotEmpty) {
+        final matchCard = o.cardName.toLowerCase().contains(q);
+        final matchProfile = o.profile.toLowerCase().contains(q);
+        final matchAp = resolvedApName.toLowerCase().contains(q);
+        final matchMac = (o.userMac ?? '').toLowerCase().contains(q);
+        if (!matchCard && !matchProfile && !matchAp && !matchMac) continue;
+      }
+
+      final price = profilePrices[o.profile] ?? o.unitPrice;
+      final cardBytes = o.bytesIn + o.bytesOut;
+
+      totalRevenue += price;
+      totalBytes += cardBytes;
+
+      final apAgg = apAggMap.putIfAbsent(
+        resolvedApName,
+        () => _ApAgg(apId: o.apId, apName: resolvedApName),
+      );
+      apAgg.cardsCount++;
+      apAgg.totalSales += price;
+      apAgg.totalBytes += cardBytes;
+
+      items.add(
+        CardUsageReportItem(
+          cardName: o.cardName,
+          profile: o.profile,
+          cardType: o.cardType,
+          usedAt: o.firstSeenAt,
+          lastSeenAt: o.lastSeenAt,
+          dateIsApproximate: o.dateIsApproximate,
+          bytesIn: o.bytesIn,
+          bytesOut: o.bytesOut,
+          uptimeText: o.uptimeText,
+          apId: o.apId,
+          apName: resolvedApName,
+          userMac: o.userMac,
+          userIp: o.userIp,
+          price: price,
+          isCurrentlyActive: activeUsernames.contains(o.cardName),
+        ),
+      );
+    }
+
+    items.sort((a, b) => b.usedAt.compareTo(a.usedAt));
+
+    final byAp = apAggMap.values
+        .map((a) => ApUsageBreakdown(
+              apId: a.apId,
+              apName: a.apName,
+              cardsCount: a.cardsCount,
+              totalSales: a.totalSales,
+              totalBytes: a.totalBytes,
+            ))
+        .toList()
+      ..sort((a, b) => b.totalSales.compareTo(a.totalSales));
+
+    return PeriodUsageReport(
+      startDate: bounds.start,
+      endDate: bounds.end,
+      totalCardsUsed: items.length,
+      totalRevenue: totalRevenue,
+      totalBytesUsed: totalBytes,
+      byAccessPoint: byAp,
+      items: items,
+    );
+  }
+}
+
+class _ApAgg {
+  final int? apId;
+  final String apName;
+  int cardsCount = 0;
+  double totalSales = 0.0;
+  int totalBytes = 0;
+
+  _ApAgg({this.apId, required this.apName});
 }
 
 class _ReportComputeParams {
@@ -647,27 +992,30 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
 
   HonestSalesPeriod calculatePeriod(List<UsageObservationsTableData> list) {
     double total = 0.0;
+    int totalBytes = 0;
     bool hasApprox = false;
     for (final item in list) {
-      final p = profilePrices[item.profile] ?? 0.0;
+      final p = profilePrices[item.profile] ?? item.unitPrice;
       total += p;
+      totalBytes += (item.bytesIn + item.bytesOut);
       if (item.dateIsApproximate) hasApprox = true;
     }
     return HonestSalesPeriod(
       cardsCount: list.length,
       totalEstimatedAmount: total,
+      totalBytes: totalBytes,
       hasApproximateDates: hasApprox,
     );
   }
 
   final todayObs = filteredObservations
-      .where((o) => o.firstSeenAt.isAfter(todayStart))
+      .where((o) => !o.firstSeenAt.isBefore(todayStart))
       .toList();
   final weekObs = filteredObservations
-      .where((o) => o.firstSeenAt.isAfter(sevenDaysAgo))
+      .where((o) => !o.firstSeenAt.isBefore(sevenDaysAgo))
       .toList();
   final monthObs = filteredObservations
-      .where((o) => o.firstSeenAt.isAfter(thirtyDaysAgo))
+      .where((o) => !o.firstSeenAt.isBefore(thirtyDaysAgo))
       .toList();
 
   // Breakdown by type
@@ -677,7 +1025,7 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
   int userManObsCount = 0;
 
   for (final o in filteredObservations) {
-    final p = profilePrices[o.profile] ?? 0.0;
+    final p = profilePrices[o.profile] ?? o.unitPrice;
     if (o.cardType == 'usermanager') {
       userManRevenue += p;
       userManObsCount++;
@@ -745,11 +1093,18 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
   final recordedTotal =
       recordedSales.fold<double>(0.0, (acc, s) => acc + s.price);
 
+  final activeUsernames = filteredSubscribers
+      .where((s) => s.isActive)
+      .map((s) => s.username)
+      .toSet();
+
   return HonestReportData(
     stock: stockSummary,
     sales: estimatedSales,
     payments: paymentsSummary,
     comparison: comparison,
+    allObservations: filteredObservations,
+    activeUsernames: activeUsernames,
     recordedSales: recordedSales,
     totalRecordedSalesRevenue: recordedTotal,
     profilePrices: profilePrices,

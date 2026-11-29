@@ -4462,6 +4462,12 @@ class $UsageObservationsTableTable extends UsageObservationsTable
       type: DriftSqlType.dateTime,
       requiredDuringInsert: false,
       defaultValue: currentDateAndTime);
+  static const VerificationMeta _lastSeenAtMeta =
+      const VerificationMeta('lastSeenAt');
+  @override
+  late final GeneratedColumn<DateTime> lastSeenAt = GeneratedColumn<DateTime>(
+      'last_seen_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
   static const VerificationMeta _dateIsApproximateMeta =
       const VerificationMeta('dateIsApproximate');
   @override
@@ -4472,6 +4478,57 @@ class $UsageObservationsTableTable extends UsageObservationsTable
       defaultConstraints: GeneratedColumn.constraintIsAlways(
           'CHECK ("date_is_approximate" IN (0, 1))'),
       defaultValue: const Constant(false));
+  static const VerificationMeta _bytesInMeta =
+      const VerificationMeta('bytesIn');
+  @override
+  late final GeneratedColumn<int> bytesIn = GeneratedColumn<int>(
+      'bytes_in', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _bytesOutMeta =
+      const VerificationMeta('bytesOut');
+  @override
+  late final GeneratedColumn<int> bytesOut = GeneratedColumn<int>(
+      'bytes_out', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _uptimeTextMeta =
+      const VerificationMeta('uptimeText');
+  @override
+  late final GeneratedColumn<String> uptimeText = GeneratedColumn<String>(
+      'uptime_text', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _apIdMeta = const VerificationMeta('apId');
+  @override
+  late final GeneratedColumn<int> apId = GeneratedColumn<int>(
+      'ap_id', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _apNameMeta = const VerificationMeta('apName');
+  @override
+  late final GeneratedColumn<String> apName = GeneratedColumn<String>(
+      'ap_name', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _userMacMeta =
+      const VerificationMeta('userMac');
+  @override
+  late final GeneratedColumn<String> userMac = GeneratedColumn<String>(
+      'user_mac', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _userIpMeta = const VerificationMeta('userIp');
+  @override
+  late final GeneratedColumn<String> userIp = GeneratedColumn<String>(
+      'user_ip', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _unitPriceMeta =
+      const VerificationMeta('unitPrice');
+  @override
+  late final GeneratedColumn<double> unitPrice = GeneratedColumn<double>(
+      'unit_price', aliasedName, false,
+      type: DriftSqlType.double,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0.0));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -4480,7 +4537,16 @@ class $UsageObservationsTableTable extends UsageObservationsTable
         profile,
         cardType,
         firstSeenAt,
-        dateIsApproximate
+        lastSeenAt,
+        dateIsApproximate,
+        bytesIn,
+        bytesOut,
+        uptimeText,
+        apId,
+        apName,
+        userMac,
+        userIp,
+        unitPrice
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4526,11 +4592,51 @@ class $UsageObservationsTableTable extends UsageObservationsTable
           firstSeenAt.isAcceptableOrUnknown(
               data['first_seen_at']!, _firstSeenAtMeta));
     }
+    if (data.containsKey('last_seen_at')) {
+      context.handle(
+          _lastSeenAtMeta,
+          lastSeenAt.isAcceptableOrUnknown(
+              data['last_seen_at']!, _lastSeenAtMeta));
+    }
     if (data.containsKey('date_is_approximate')) {
       context.handle(
           _dateIsApproximateMeta,
           dateIsApproximate.isAcceptableOrUnknown(
               data['date_is_approximate']!, _dateIsApproximateMeta));
+    }
+    if (data.containsKey('bytes_in')) {
+      context.handle(_bytesInMeta,
+          bytesIn.isAcceptableOrUnknown(data['bytes_in']!, _bytesInMeta));
+    }
+    if (data.containsKey('bytes_out')) {
+      context.handle(_bytesOutMeta,
+          bytesOut.isAcceptableOrUnknown(data['bytes_out']!, _bytesOutMeta));
+    }
+    if (data.containsKey('uptime_text')) {
+      context.handle(
+          _uptimeTextMeta,
+          uptimeText.isAcceptableOrUnknown(
+              data['uptime_text']!, _uptimeTextMeta));
+    }
+    if (data.containsKey('ap_id')) {
+      context.handle(
+          _apIdMeta, apId.isAcceptableOrUnknown(data['ap_id']!, _apIdMeta));
+    }
+    if (data.containsKey('ap_name')) {
+      context.handle(_apNameMeta,
+          apName.isAcceptableOrUnknown(data['ap_name']!, _apNameMeta));
+    }
+    if (data.containsKey('user_mac')) {
+      context.handle(_userMacMeta,
+          userMac.isAcceptableOrUnknown(data['user_mac']!, _userMacMeta));
+    }
+    if (data.containsKey('user_ip')) {
+      context.handle(_userIpMeta,
+          userIp.isAcceptableOrUnknown(data['user_ip']!, _userIpMeta));
+    }
+    if (data.containsKey('unit_price')) {
+      context.handle(_unitPriceMeta,
+          unitPrice.isAcceptableOrUnknown(data['unit_price']!, _unitPriceMeta));
     }
     return context;
   }
@@ -4554,8 +4660,26 @@ class $UsageObservationsTableTable extends UsageObservationsTable
           .read(DriftSqlType.string, data['${effectivePrefix}card_type'])!,
       firstSeenAt: attachedDatabase.typeMapping.read(
           DriftSqlType.dateTime, data['${effectivePrefix}first_seen_at'])!,
+      lastSeenAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}last_seen_at']),
       dateIsApproximate: attachedDatabase.typeMapping.read(
           DriftSqlType.bool, data['${effectivePrefix}date_is_approximate'])!,
+      bytesIn: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}bytes_in'])!,
+      bytesOut: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}bytes_out'])!,
+      uptimeText: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}uptime_text']),
+      apId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}ap_id']),
+      apName: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}ap_name']),
+      userMac: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}user_mac']),
+      userIp: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}user_ip']),
+      unitPrice: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}unit_price'])!,
     );
   }
 
@@ -4573,7 +4697,16 @@ class UsageObservationsTableData extends DataClass
   final String profile;
   final String cardType;
   final DateTime firstSeenAt;
+  final DateTime? lastSeenAt;
   final bool dateIsApproximate;
+  final int bytesIn;
+  final int bytesOut;
+  final String? uptimeText;
+  final int? apId;
+  final String? apName;
+  final String? userMac;
+  final String? userIp;
+  final double unitPrice;
   const UsageObservationsTableData(
       {required this.id,
       required this.connectionId,
@@ -4581,7 +4714,16 @@ class UsageObservationsTableData extends DataClass
       required this.profile,
       required this.cardType,
       required this.firstSeenAt,
-      required this.dateIsApproximate});
+      this.lastSeenAt,
+      required this.dateIsApproximate,
+      required this.bytesIn,
+      required this.bytesOut,
+      this.uptimeText,
+      this.apId,
+      this.apName,
+      this.userMac,
+      this.userIp,
+      required this.unitPrice});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -4591,7 +4733,28 @@ class UsageObservationsTableData extends DataClass
     map['profile'] = Variable<String>(profile);
     map['card_type'] = Variable<String>(cardType);
     map['first_seen_at'] = Variable<DateTime>(firstSeenAt);
+    if (!nullToAbsent || lastSeenAt != null) {
+      map['last_seen_at'] = Variable<DateTime>(lastSeenAt);
+    }
     map['date_is_approximate'] = Variable<bool>(dateIsApproximate);
+    map['bytes_in'] = Variable<int>(bytesIn);
+    map['bytes_out'] = Variable<int>(bytesOut);
+    if (!nullToAbsent || uptimeText != null) {
+      map['uptime_text'] = Variable<String>(uptimeText);
+    }
+    if (!nullToAbsent || apId != null) {
+      map['ap_id'] = Variable<int>(apId);
+    }
+    if (!nullToAbsent || apName != null) {
+      map['ap_name'] = Variable<String>(apName);
+    }
+    if (!nullToAbsent || userMac != null) {
+      map['user_mac'] = Variable<String>(userMac);
+    }
+    if (!nullToAbsent || userIp != null) {
+      map['user_ip'] = Variable<String>(userIp);
+    }
+    map['unit_price'] = Variable<double>(unitPrice);
     return map;
   }
 
@@ -4603,7 +4766,24 @@ class UsageObservationsTableData extends DataClass
       profile: Value(profile),
       cardType: Value(cardType),
       firstSeenAt: Value(firstSeenAt),
+      lastSeenAt: lastSeenAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSeenAt),
       dateIsApproximate: Value(dateIsApproximate),
+      bytesIn: Value(bytesIn),
+      bytesOut: Value(bytesOut),
+      uptimeText: uptimeText == null && nullToAbsent
+          ? const Value.absent()
+          : Value(uptimeText),
+      apId: apId == null && nullToAbsent ? const Value.absent() : Value(apId),
+      apName:
+          apName == null && nullToAbsent ? const Value.absent() : Value(apName),
+      userMac: userMac == null && nullToAbsent
+          ? const Value.absent()
+          : Value(userMac),
+      userIp:
+          userIp == null && nullToAbsent ? const Value.absent() : Value(userIp),
+      unitPrice: Value(unitPrice),
     );
   }
 
@@ -4617,7 +4797,16 @@ class UsageObservationsTableData extends DataClass
       profile: serializer.fromJson<String>(json['profile']),
       cardType: serializer.fromJson<String>(json['cardType']),
       firstSeenAt: serializer.fromJson<DateTime>(json['firstSeenAt']),
+      lastSeenAt: serializer.fromJson<DateTime?>(json['lastSeenAt']),
       dateIsApproximate: serializer.fromJson<bool>(json['dateIsApproximate']),
+      bytesIn: serializer.fromJson<int>(json['bytesIn']),
+      bytesOut: serializer.fromJson<int>(json['bytesOut']),
+      uptimeText: serializer.fromJson<String?>(json['uptimeText']),
+      apId: serializer.fromJson<int?>(json['apId']),
+      apName: serializer.fromJson<String?>(json['apName']),
+      userMac: serializer.fromJson<String?>(json['userMac']),
+      userIp: serializer.fromJson<String?>(json['userIp']),
+      unitPrice: serializer.fromJson<double>(json['unitPrice']),
     );
   }
   @override
@@ -4630,7 +4819,16 @@ class UsageObservationsTableData extends DataClass
       'profile': serializer.toJson<String>(profile),
       'cardType': serializer.toJson<String>(cardType),
       'firstSeenAt': serializer.toJson<DateTime>(firstSeenAt),
+      'lastSeenAt': serializer.toJson<DateTime?>(lastSeenAt),
       'dateIsApproximate': serializer.toJson<bool>(dateIsApproximate),
+      'bytesIn': serializer.toJson<int>(bytesIn),
+      'bytesOut': serializer.toJson<int>(bytesOut),
+      'uptimeText': serializer.toJson<String?>(uptimeText),
+      'apId': serializer.toJson<int?>(apId),
+      'apName': serializer.toJson<String?>(apName),
+      'userMac': serializer.toJson<String?>(userMac),
+      'userIp': serializer.toJson<String?>(userIp),
+      'unitPrice': serializer.toJson<double>(unitPrice),
     };
   }
 
@@ -4641,7 +4839,16 @@ class UsageObservationsTableData extends DataClass
           String? profile,
           String? cardType,
           DateTime? firstSeenAt,
-          bool? dateIsApproximate}) =>
+          Value<DateTime?> lastSeenAt = const Value.absent(),
+          bool? dateIsApproximate,
+          int? bytesIn,
+          int? bytesOut,
+          Value<String?> uptimeText = const Value.absent(),
+          Value<int?> apId = const Value.absent(),
+          Value<String?> apName = const Value.absent(),
+          Value<String?> userMac = const Value.absent(),
+          Value<String?> userIp = const Value.absent(),
+          double? unitPrice}) =>
       UsageObservationsTableData(
         id: id ?? this.id,
         connectionId: connectionId ?? this.connectionId,
@@ -4649,7 +4856,16 @@ class UsageObservationsTableData extends DataClass
         profile: profile ?? this.profile,
         cardType: cardType ?? this.cardType,
         firstSeenAt: firstSeenAt ?? this.firstSeenAt,
+        lastSeenAt: lastSeenAt.present ? lastSeenAt.value : this.lastSeenAt,
         dateIsApproximate: dateIsApproximate ?? this.dateIsApproximate,
+        bytesIn: bytesIn ?? this.bytesIn,
+        bytesOut: bytesOut ?? this.bytesOut,
+        uptimeText: uptimeText.present ? uptimeText.value : this.uptimeText,
+        apId: apId.present ? apId.value : this.apId,
+        apName: apName.present ? apName.value : this.apName,
+        userMac: userMac.present ? userMac.value : this.userMac,
+        userIp: userIp.present ? userIp.value : this.userIp,
+        unitPrice: unitPrice ?? this.unitPrice,
       );
   UsageObservationsTableData copyWithCompanion(
       UsageObservationsTableCompanion data) {
@@ -4663,9 +4879,20 @@ class UsageObservationsTableData extends DataClass
       cardType: data.cardType.present ? data.cardType.value : this.cardType,
       firstSeenAt:
           data.firstSeenAt.present ? data.firstSeenAt.value : this.firstSeenAt,
+      lastSeenAt:
+          data.lastSeenAt.present ? data.lastSeenAt.value : this.lastSeenAt,
       dateIsApproximate: data.dateIsApproximate.present
           ? data.dateIsApproximate.value
           : this.dateIsApproximate,
+      bytesIn: data.bytesIn.present ? data.bytesIn.value : this.bytesIn,
+      bytesOut: data.bytesOut.present ? data.bytesOut.value : this.bytesOut,
+      uptimeText:
+          data.uptimeText.present ? data.uptimeText.value : this.uptimeText,
+      apId: data.apId.present ? data.apId.value : this.apId,
+      apName: data.apName.present ? data.apName.value : this.apName,
+      userMac: data.userMac.present ? data.userMac.value : this.userMac,
+      userIp: data.userIp.present ? data.userIp.value : this.userIp,
+      unitPrice: data.unitPrice.present ? data.unitPrice.value : this.unitPrice,
     );
   }
 
@@ -4678,14 +4905,38 @@ class UsageObservationsTableData extends DataClass
           ..write('profile: $profile, ')
           ..write('cardType: $cardType, ')
           ..write('firstSeenAt: $firstSeenAt, ')
-          ..write('dateIsApproximate: $dateIsApproximate')
+          ..write('lastSeenAt: $lastSeenAt, ')
+          ..write('dateIsApproximate: $dateIsApproximate, ')
+          ..write('bytesIn: $bytesIn, ')
+          ..write('bytesOut: $bytesOut, ')
+          ..write('uptimeText: $uptimeText, ')
+          ..write('apId: $apId, ')
+          ..write('apName: $apName, ')
+          ..write('userMac: $userMac, ')
+          ..write('userIp: $userIp, ')
+          ..write('unitPrice: $unitPrice')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, connectionId, cardName, profile, cardType,
-      firstSeenAt, dateIsApproximate);
+  int get hashCode => Object.hash(
+      id,
+      connectionId,
+      cardName,
+      profile,
+      cardType,
+      firstSeenAt,
+      lastSeenAt,
+      dateIsApproximate,
+      bytesIn,
+      bytesOut,
+      uptimeText,
+      apId,
+      apName,
+      userMac,
+      userIp,
+      unitPrice);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4696,7 +4947,16 @@ class UsageObservationsTableData extends DataClass
           other.profile == this.profile &&
           other.cardType == this.cardType &&
           other.firstSeenAt == this.firstSeenAt &&
-          other.dateIsApproximate == this.dateIsApproximate);
+          other.lastSeenAt == this.lastSeenAt &&
+          other.dateIsApproximate == this.dateIsApproximate &&
+          other.bytesIn == this.bytesIn &&
+          other.bytesOut == this.bytesOut &&
+          other.uptimeText == this.uptimeText &&
+          other.apId == this.apId &&
+          other.apName == this.apName &&
+          other.userMac == this.userMac &&
+          other.userIp == this.userIp &&
+          other.unitPrice == this.unitPrice);
 }
 
 class UsageObservationsTableCompanion
@@ -4707,7 +4967,16 @@ class UsageObservationsTableCompanion
   final Value<String> profile;
   final Value<String> cardType;
   final Value<DateTime> firstSeenAt;
+  final Value<DateTime?> lastSeenAt;
   final Value<bool> dateIsApproximate;
+  final Value<int> bytesIn;
+  final Value<int> bytesOut;
+  final Value<String?> uptimeText;
+  final Value<int?> apId;
+  final Value<String?> apName;
+  final Value<String?> userMac;
+  final Value<String?> userIp;
+  final Value<double> unitPrice;
   const UsageObservationsTableCompanion({
     this.id = const Value.absent(),
     this.connectionId = const Value.absent(),
@@ -4715,7 +4984,16 @@ class UsageObservationsTableCompanion
     this.profile = const Value.absent(),
     this.cardType = const Value.absent(),
     this.firstSeenAt = const Value.absent(),
+    this.lastSeenAt = const Value.absent(),
     this.dateIsApproximate = const Value.absent(),
+    this.bytesIn = const Value.absent(),
+    this.bytesOut = const Value.absent(),
+    this.uptimeText = const Value.absent(),
+    this.apId = const Value.absent(),
+    this.apName = const Value.absent(),
+    this.userMac = const Value.absent(),
+    this.userIp = const Value.absent(),
+    this.unitPrice = const Value.absent(),
   });
   UsageObservationsTableCompanion.insert({
     this.id = const Value.absent(),
@@ -4724,7 +5002,16 @@ class UsageObservationsTableCompanion
     required String profile,
     this.cardType = const Value.absent(),
     this.firstSeenAt = const Value.absent(),
+    this.lastSeenAt = const Value.absent(),
     this.dateIsApproximate = const Value.absent(),
+    this.bytesIn = const Value.absent(),
+    this.bytesOut = const Value.absent(),
+    this.uptimeText = const Value.absent(),
+    this.apId = const Value.absent(),
+    this.apName = const Value.absent(),
+    this.userMac = const Value.absent(),
+    this.userIp = const Value.absent(),
+    this.unitPrice = const Value.absent(),
   })  : connectionId = Value(connectionId),
         cardName = Value(cardName),
         profile = Value(profile);
@@ -4735,7 +5022,16 @@ class UsageObservationsTableCompanion
     Expression<String>? profile,
     Expression<String>? cardType,
     Expression<DateTime>? firstSeenAt,
+    Expression<DateTime>? lastSeenAt,
     Expression<bool>? dateIsApproximate,
+    Expression<int>? bytesIn,
+    Expression<int>? bytesOut,
+    Expression<String>? uptimeText,
+    Expression<int>? apId,
+    Expression<String>? apName,
+    Expression<String>? userMac,
+    Expression<String>? userIp,
+    Expression<double>? unitPrice,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4744,7 +5040,16 @@ class UsageObservationsTableCompanion
       if (profile != null) 'profile': profile,
       if (cardType != null) 'card_type': cardType,
       if (firstSeenAt != null) 'first_seen_at': firstSeenAt,
+      if (lastSeenAt != null) 'last_seen_at': lastSeenAt,
       if (dateIsApproximate != null) 'date_is_approximate': dateIsApproximate,
+      if (bytesIn != null) 'bytes_in': bytesIn,
+      if (bytesOut != null) 'bytes_out': bytesOut,
+      if (uptimeText != null) 'uptime_text': uptimeText,
+      if (apId != null) 'ap_id': apId,
+      if (apName != null) 'ap_name': apName,
+      if (userMac != null) 'user_mac': userMac,
+      if (userIp != null) 'user_ip': userIp,
+      if (unitPrice != null) 'unit_price': unitPrice,
     });
   }
 
@@ -4755,7 +5060,16 @@ class UsageObservationsTableCompanion
       Value<String>? profile,
       Value<String>? cardType,
       Value<DateTime>? firstSeenAt,
-      Value<bool>? dateIsApproximate}) {
+      Value<DateTime?>? lastSeenAt,
+      Value<bool>? dateIsApproximate,
+      Value<int>? bytesIn,
+      Value<int>? bytesOut,
+      Value<String?>? uptimeText,
+      Value<int?>? apId,
+      Value<String?>? apName,
+      Value<String?>? userMac,
+      Value<String?>? userIp,
+      Value<double>? unitPrice}) {
     return UsageObservationsTableCompanion(
       id: id ?? this.id,
       connectionId: connectionId ?? this.connectionId,
@@ -4763,7 +5077,16 @@ class UsageObservationsTableCompanion
       profile: profile ?? this.profile,
       cardType: cardType ?? this.cardType,
       firstSeenAt: firstSeenAt ?? this.firstSeenAt,
+      lastSeenAt: lastSeenAt ?? this.lastSeenAt,
       dateIsApproximate: dateIsApproximate ?? this.dateIsApproximate,
+      bytesIn: bytesIn ?? this.bytesIn,
+      bytesOut: bytesOut ?? this.bytesOut,
+      uptimeText: uptimeText ?? this.uptimeText,
+      apId: apId ?? this.apId,
+      apName: apName ?? this.apName,
+      userMac: userMac ?? this.userMac,
+      userIp: userIp ?? this.userIp,
+      unitPrice: unitPrice ?? this.unitPrice,
     );
   }
 
@@ -4788,8 +5111,35 @@ class UsageObservationsTableCompanion
     if (firstSeenAt.present) {
       map['first_seen_at'] = Variable<DateTime>(firstSeenAt.value);
     }
+    if (lastSeenAt.present) {
+      map['last_seen_at'] = Variable<DateTime>(lastSeenAt.value);
+    }
     if (dateIsApproximate.present) {
       map['date_is_approximate'] = Variable<bool>(dateIsApproximate.value);
+    }
+    if (bytesIn.present) {
+      map['bytes_in'] = Variable<int>(bytesIn.value);
+    }
+    if (bytesOut.present) {
+      map['bytes_out'] = Variable<int>(bytesOut.value);
+    }
+    if (uptimeText.present) {
+      map['uptime_text'] = Variable<String>(uptimeText.value);
+    }
+    if (apId.present) {
+      map['ap_id'] = Variable<int>(apId.value);
+    }
+    if (apName.present) {
+      map['ap_name'] = Variable<String>(apName.value);
+    }
+    if (userMac.present) {
+      map['user_mac'] = Variable<String>(userMac.value);
+    }
+    if (userIp.present) {
+      map['user_ip'] = Variable<String>(userIp.value);
+    }
+    if (unitPrice.present) {
+      map['unit_price'] = Variable<double>(unitPrice.value);
     }
     return map;
   }
@@ -4803,7 +5153,16 @@ class UsageObservationsTableCompanion
           ..write('profile: $profile, ')
           ..write('cardType: $cardType, ')
           ..write('firstSeenAt: $firstSeenAt, ')
-          ..write('dateIsApproximate: $dateIsApproximate')
+          ..write('lastSeenAt: $lastSeenAt, ')
+          ..write('dateIsApproximate: $dateIsApproximate, ')
+          ..write('bytesIn: $bytesIn, ')
+          ..write('bytesOut: $bytesOut, ')
+          ..write('uptimeText: $uptimeText, ')
+          ..write('apId: $apId, ')
+          ..write('apName: $apName, ')
+          ..write('userMac: $userMac, ')
+          ..write('userIp: $userIp, ')
+          ..write('unitPrice: $unitPrice')
           ..write(')'))
         .toString();
   }
@@ -5826,6 +6185,18 @@ class $ApDevicesTableTable extends ApDevicesTable
   late final GeneratedColumn<String> ip = GeneratedColumn<String>(
       'ip', aliasedName, false,
       type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _macAddressMeta =
+      const VerificationMeta('macAddress');
+  @override
+  late final GeneratedColumn<String> macAddress = GeneratedColumn<String>(
+      'mac_address', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _interfaceNameMeta =
+      const VerificationMeta('interfaceName');
+  @override
+  late final GeneratedColumn<String> interfaceName = GeneratedColumn<String>(
+      'interface_name', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _vendorMeta = const VerificationMeta('vendor');
   @override
   late final GeneratedColumn<String> vendor = GeneratedColumn<String>(
@@ -5833,6 +6204,16 @@ class $ApDevicesTableTable extends ApDevicesTable
       type: DriftSqlType.string,
       requiredDuringInsert: false,
       defaultValue: const Constant('MikroTik'));
+  static const VerificationMeta _isAutoDiscoveredMeta =
+      const VerificationMeta('isAutoDiscovered');
+  @override
+  late final GeneratedColumn<bool> isAutoDiscovered = GeneratedColumn<bool>(
+      'is_auto_discovered', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("is_auto_discovered" IN (0, 1))'),
+      defaultValue: const Constant(false));
   static const VerificationMeta _lastCheckAtMeta =
       const VerificationMeta('lastCheckAt');
   @override
@@ -5848,8 +6229,18 @@ class $ApDevicesTableTable extends ApDevicesTable
       requiredDuringInsert: false,
       defaultValue: const Constant('unknown'));
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, connectionId, name, ip, vendor, lastCheckAt, accessState];
+  List<GeneratedColumn> get $columns => [
+        id,
+        connectionId,
+        name,
+        ip,
+        macAddress,
+        interfaceName,
+        vendor,
+        isAutoDiscovered,
+        lastCheckAt,
+        accessState
+      ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -5882,9 +6273,27 @@ class $ApDevicesTableTable extends ApDevicesTable
     } else if (isInserting) {
       context.missing(_ipMeta);
     }
+    if (data.containsKey('mac_address')) {
+      context.handle(
+          _macAddressMeta,
+          macAddress.isAcceptableOrUnknown(
+              data['mac_address']!, _macAddressMeta));
+    }
+    if (data.containsKey('interface_name')) {
+      context.handle(
+          _interfaceNameMeta,
+          interfaceName.isAcceptableOrUnknown(
+              data['interface_name']!, _interfaceNameMeta));
+    }
     if (data.containsKey('vendor')) {
       context.handle(_vendorMeta,
           vendor.isAcceptableOrUnknown(data['vendor']!, _vendorMeta));
+    }
+    if (data.containsKey('is_auto_discovered')) {
+      context.handle(
+          _isAutoDiscoveredMeta,
+          isAutoDiscovered.isAcceptableOrUnknown(
+              data['is_auto_discovered']!, _isAutoDiscoveredMeta));
     }
     if (data.containsKey('last_check_at')) {
       context.handle(
@@ -5915,8 +6324,14 @@ class $ApDevicesTableTable extends ApDevicesTable
           .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
       ip: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}ip'])!,
+      macAddress: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}mac_address']),
+      interfaceName: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}interface_name']),
       vendor: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}vendor'])!,
+      isAutoDiscovered: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}is_auto_discovered'])!,
       lastCheckAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}last_check_at']),
       accessState: attachedDatabase.typeMapping
@@ -5936,7 +6351,10 @@ class ApDevicesTableData extends DataClass
   final int connectionId;
   final String name;
   final String ip;
+  final String? macAddress;
+  final String? interfaceName;
   final String vendor;
+  final bool isAutoDiscovered;
   final DateTime? lastCheckAt;
   final String accessState;
   const ApDevicesTableData(
@@ -5944,7 +6362,10 @@ class ApDevicesTableData extends DataClass
       required this.connectionId,
       required this.name,
       required this.ip,
+      this.macAddress,
+      this.interfaceName,
       required this.vendor,
+      required this.isAutoDiscovered,
       this.lastCheckAt,
       required this.accessState});
   @override
@@ -5954,7 +6375,14 @@ class ApDevicesTableData extends DataClass
     map['connection_id'] = Variable<int>(connectionId);
     map['name'] = Variable<String>(name);
     map['ip'] = Variable<String>(ip);
+    if (!nullToAbsent || macAddress != null) {
+      map['mac_address'] = Variable<String>(macAddress);
+    }
+    if (!nullToAbsent || interfaceName != null) {
+      map['interface_name'] = Variable<String>(interfaceName);
+    }
     map['vendor'] = Variable<String>(vendor);
+    map['is_auto_discovered'] = Variable<bool>(isAutoDiscovered);
     if (!nullToAbsent || lastCheckAt != null) {
       map['last_check_at'] = Variable<DateTime>(lastCheckAt);
     }
@@ -5968,7 +6396,14 @@ class ApDevicesTableData extends DataClass
       connectionId: Value(connectionId),
       name: Value(name),
       ip: Value(ip),
+      macAddress: macAddress == null && nullToAbsent
+          ? const Value.absent()
+          : Value(macAddress),
+      interfaceName: interfaceName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(interfaceName),
       vendor: Value(vendor),
+      isAutoDiscovered: Value(isAutoDiscovered),
       lastCheckAt: lastCheckAt == null && nullToAbsent
           ? const Value.absent()
           : Value(lastCheckAt),
@@ -5984,7 +6419,10 @@ class ApDevicesTableData extends DataClass
       connectionId: serializer.fromJson<int>(json['connectionId']),
       name: serializer.fromJson<String>(json['name']),
       ip: serializer.fromJson<String>(json['ip']),
+      macAddress: serializer.fromJson<String?>(json['macAddress']),
+      interfaceName: serializer.fromJson<String?>(json['interfaceName']),
       vendor: serializer.fromJson<String>(json['vendor']),
+      isAutoDiscovered: serializer.fromJson<bool>(json['isAutoDiscovered']),
       lastCheckAt: serializer.fromJson<DateTime?>(json['lastCheckAt']),
       accessState: serializer.fromJson<String>(json['accessState']),
     );
@@ -5997,7 +6435,10 @@ class ApDevicesTableData extends DataClass
       'connectionId': serializer.toJson<int>(connectionId),
       'name': serializer.toJson<String>(name),
       'ip': serializer.toJson<String>(ip),
+      'macAddress': serializer.toJson<String?>(macAddress),
+      'interfaceName': serializer.toJson<String?>(interfaceName),
       'vendor': serializer.toJson<String>(vendor),
+      'isAutoDiscovered': serializer.toJson<bool>(isAutoDiscovered),
       'lastCheckAt': serializer.toJson<DateTime?>(lastCheckAt),
       'accessState': serializer.toJson<String>(accessState),
     };
@@ -6008,7 +6449,10 @@ class ApDevicesTableData extends DataClass
           int? connectionId,
           String? name,
           String? ip,
+          Value<String?> macAddress = const Value.absent(),
+          Value<String?> interfaceName = const Value.absent(),
           String? vendor,
+          bool? isAutoDiscovered,
           Value<DateTime?> lastCheckAt = const Value.absent(),
           String? accessState}) =>
       ApDevicesTableData(
@@ -6016,7 +6460,11 @@ class ApDevicesTableData extends DataClass
         connectionId: connectionId ?? this.connectionId,
         name: name ?? this.name,
         ip: ip ?? this.ip,
+        macAddress: macAddress.present ? macAddress.value : this.macAddress,
+        interfaceName:
+            interfaceName.present ? interfaceName.value : this.interfaceName,
         vendor: vendor ?? this.vendor,
+        isAutoDiscovered: isAutoDiscovered ?? this.isAutoDiscovered,
         lastCheckAt: lastCheckAt.present ? lastCheckAt.value : this.lastCheckAt,
         accessState: accessState ?? this.accessState,
       );
@@ -6028,7 +6476,15 @@ class ApDevicesTableData extends DataClass
           : this.connectionId,
       name: data.name.present ? data.name.value : this.name,
       ip: data.ip.present ? data.ip.value : this.ip,
+      macAddress:
+          data.macAddress.present ? data.macAddress.value : this.macAddress,
+      interfaceName: data.interfaceName.present
+          ? data.interfaceName.value
+          : this.interfaceName,
       vendor: data.vendor.present ? data.vendor.value : this.vendor,
+      isAutoDiscovered: data.isAutoDiscovered.present
+          ? data.isAutoDiscovered.value
+          : this.isAutoDiscovered,
       lastCheckAt:
           data.lastCheckAt.present ? data.lastCheckAt.value : this.lastCheckAt,
       accessState:
@@ -6043,7 +6499,10 @@ class ApDevicesTableData extends DataClass
           ..write('connectionId: $connectionId, ')
           ..write('name: $name, ')
           ..write('ip: $ip, ')
+          ..write('macAddress: $macAddress, ')
+          ..write('interfaceName: $interfaceName, ')
           ..write('vendor: $vendor, ')
+          ..write('isAutoDiscovered: $isAutoDiscovered, ')
           ..write('lastCheckAt: $lastCheckAt, ')
           ..write('accessState: $accessState')
           ..write(')'))
@@ -6051,8 +6510,8 @@ class ApDevicesTableData extends DataClass
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, connectionId, name, ip, vendor, lastCheckAt, accessState);
+  int get hashCode => Object.hash(id, connectionId, name, ip, macAddress,
+      interfaceName, vendor, isAutoDiscovered, lastCheckAt, accessState);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6061,7 +6520,10 @@ class ApDevicesTableData extends DataClass
           other.connectionId == this.connectionId &&
           other.name == this.name &&
           other.ip == this.ip &&
+          other.macAddress == this.macAddress &&
+          other.interfaceName == this.interfaceName &&
           other.vendor == this.vendor &&
+          other.isAutoDiscovered == this.isAutoDiscovered &&
           other.lastCheckAt == this.lastCheckAt &&
           other.accessState == this.accessState);
 }
@@ -6071,7 +6533,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
   final Value<int> connectionId;
   final Value<String> name;
   final Value<String> ip;
+  final Value<String?> macAddress;
+  final Value<String?> interfaceName;
   final Value<String> vendor;
+  final Value<bool> isAutoDiscovered;
   final Value<DateTime?> lastCheckAt;
   final Value<String> accessState;
   const ApDevicesTableCompanion({
@@ -6079,7 +6544,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
     this.connectionId = const Value.absent(),
     this.name = const Value.absent(),
     this.ip = const Value.absent(),
+    this.macAddress = const Value.absent(),
+    this.interfaceName = const Value.absent(),
     this.vendor = const Value.absent(),
+    this.isAutoDiscovered = const Value.absent(),
     this.lastCheckAt = const Value.absent(),
     this.accessState = const Value.absent(),
   });
@@ -6088,7 +6556,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
     required int connectionId,
     required String name,
     required String ip,
+    this.macAddress = const Value.absent(),
+    this.interfaceName = const Value.absent(),
     this.vendor = const Value.absent(),
+    this.isAutoDiscovered = const Value.absent(),
     this.lastCheckAt = const Value.absent(),
     this.accessState = const Value.absent(),
   })  : connectionId = Value(connectionId),
@@ -6099,7 +6570,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
     Expression<int>? connectionId,
     Expression<String>? name,
     Expression<String>? ip,
+    Expression<String>? macAddress,
+    Expression<String>? interfaceName,
     Expression<String>? vendor,
+    Expression<bool>? isAutoDiscovered,
     Expression<DateTime>? lastCheckAt,
     Expression<String>? accessState,
   }) {
@@ -6108,7 +6582,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
       if (connectionId != null) 'connection_id': connectionId,
       if (name != null) 'name': name,
       if (ip != null) 'ip': ip,
+      if (macAddress != null) 'mac_address': macAddress,
+      if (interfaceName != null) 'interface_name': interfaceName,
       if (vendor != null) 'vendor': vendor,
+      if (isAutoDiscovered != null) 'is_auto_discovered': isAutoDiscovered,
       if (lastCheckAt != null) 'last_check_at': lastCheckAt,
       if (accessState != null) 'access_state': accessState,
     });
@@ -6119,7 +6596,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
       Value<int>? connectionId,
       Value<String>? name,
       Value<String>? ip,
+      Value<String?>? macAddress,
+      Value<String?>? interfaceName,
       Value<String>? vendor,
+      Value<bool>? isAutoDiscovered,
       Value<DateTime?>? lastCheckAt,
       Value<String>? accessState}) {
     return ApDevicesTableCompanion(
@@ -6127,7 +6607,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
       connectionId: connectionId ?? this.connectionId,
       name: name ?? this.name,
       ip: ip ?? this.ip,
+      macAddress: macAddress ?? this.macAddress,
+      interfaceName: interfaceName ?? this.interfaceName,
       vendor: vendor ?? this.vendor,
+      isAutoDiscovered: isAutoDiscovered ?? this.isAutoDiscovered,
       lastCheckAt: lastCheckAt ?? this.lastCheckAt,
       accessState: accessState ?? this.accessState,
     );
@@ -6148,8 +6631,17 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
     if (ip.present) {
       map['ip'] = Variable<String>(ip.value);
     }
+    if (macAddress.present) {
+      map['mac_address'] = Variable<String>(macAddress.value);
+    }
+    if (interfaceName.present) {
+      map['interface_name'] = Variable<String>(interfaceName.value);
+    }
     if (vendor.present) {
       map['vendor'] = Variable<String>(vendor.value);
+    }
+    if (isAutoDiscovered.present) {
+      map['is_auto_discovered'] = Variable<bool>(isAutoDiscovered.value);
     }
     if (lastCheckAt.present) {
       map['last_check_at'] = Variable<DateTime>(lastCheckAt.value);
@@ -6167,7 +6659,10 @@ class ApDevicesTableCompanion extends UpdateCompanion<ApDevicesTableData> {
           ..write('connectionId: $connectionId, ')
           ..write('name: $name, ')
           ..write('ip: $ip, ')
+          ..write('macAddress: $macAddress, ')
+          ..write('interfaceName: $interfaceName, ')
           ..write('vendor: $vendor, ')
+          ..write('isAutoDiscovered: $isAutoDiscovered, ')
           ..write('lastCheckAt: $lastCheckAt, ')
           ..write('accessState: $accessState')
           ..write(')'))
@@ -14174,7 +14669,16 @@ typedef $$UsageObservationsTableTableCreateCompanionBuilder
   required String profile,
   Value<String> cardType,
   Value<DateTime> firstSeenAt,
+  Value<DateTime?> lastSeenAt,
   Value<bool> dateIsApproximate,
+  Value<int> bytesIn,
+  Value<int> bytesOut,
+  Value<String?> uptimeText,
+  Value<int?> apId,
+  Value<String?> apName,
+  Value<String?> userMac,
+  Value<String?> userIp,
+  Value<double> unitPrice,
 });
 typedef $$UsageObservationsTableTableUpdateCompanionBuilder
     = UsageObservationsTableCompanion Function({
@@ -14184,7 +14688,16 @@ typedef $$UsageObservationsTableTableUpdateCompanionBuilder
   Value<String> profile,
   Value<String> cardType,
   Value<DateTime> firstSeenAt,
+  Value<DateTime?> lastSeenAt,
   Value<bool> dateIsApproximate,
+  Value<int> bytesIn,
+  Value<int> bytesOut,
+  Value<String?> uptimeText,
+  Value<int?> apId,
+  Value<String?> apName,
+  Value<String?> userMac,
+  Value<String?> userIp,
+  Value<double> unitPrice,
 });
 
 class $$UsageObservationsTableTableFilterComposer
@@ -14214,9 +14727,36 @@ class $$UsageObservationsTableTableFilterComposer
   ColumnFilters<DateTime> get firstSeenAt => $composableBuilder(
       column: $table.firstSeenAt, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<DateTime> get lastSeenAt => $composableBuilder(
+      column: $table.lastSeenAt, builder: (column) => ColumnFilters(column));
+
   ColumnFilters<bool> get dateIsApproximate => $composableBuilder(
       column: $table.dateIsApproximate,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get bytesIn => $composableBuilder(
+      column: $table.bytesIn, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get bytesOut => $composableBuilder(
+      column: $table.bytesOut, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get uptimeText => $composableBuilder(
+      column: $table.uptimeText, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get apId => $composableBuilder(
+      column: $table.apId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get apName => $composableBuilder(
+      column: $table.apName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get userMac => $composableBuilder(
+      column: $table.userMac, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get userIp => $composableBuilder(
+      column: $table.userIp, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get unitPrice => $composableBuilder(
+      column: $table.unitPrice, builder: (column) => ColumnFilters(column));
 }
 
 class $$UsageObservationsTableTableOrderingComposer
@@ -14247,9 +14787,36 @@ class $$UsageObservationsTableTableOrderingComposer
   ColumnOrderings<DateTime> get firstSeenAt => $composableBuilder(
       column: $table.firstSeenAt, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<DateTime> get lastSeenAt => $composableBuilder(
+      column: $table.lastSeenAt, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<bool> get dateIsApproximate => $composableBuilder(
       column: $table.dateIsApproximate,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get bytesIn => $composableBuilder(
+      column: $table.bytesIn, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get bytesOut => $composableBuilder(
+      column: $table.bytesOut, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get uptimeText => $composableBuilder(
+      column: $table.uptimeText, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get apId => $composableBuilder(
+      column: $table.apId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get apName => $composableBuilder(
+      column: $table.apName, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get userMac => $composableBuilder(
+      column: $table.userMac, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get userIp => $composableBuilder(
+      column: $table.userIp, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get unitPrice => $composableBuilder(
+      column: $table.unitPrice, builder: (column) => ColumnOrderings(column));
 }
 
 class $$UsageObservationsTableTableAnnotationComposer
@@ -14279,8 +14846,35 @@ class $$UsageObservationsTableTableAnnotationComposer
   GeneratedColumn<DateTime> get firstSeenAt => $composableBuilder(
       column: $table.firstSeenAt, builder: (column) => column);
 
+  GeneratedColumn<DateTime> get lastSeenAt => $composableBuilder(
+      column: $table.lastSeenAt, builder: (column) => column);
+
   GeneratedColumn<bool> get dateIsApproximate => $composableBuilder(
       column: $table.dateIsApproximate, builder: (column) => column);
+
+  GeneratedColumn<int> get bytesIn =>
+      $composableBuilder(column: $table.bytesIn, builder: (column) => column);
+
+  GeneratedColumn<int> get bytesOut =>
+      $composableBuilder(column: $table.bytesOut, builder: (column) => column);
+
+  GeneratedColumn<String> get uptimeText => $composableBuilder(
+      column: $table.uptimeText, builder: (column) => column);
+
+  GeneratedColumn<int> get apId =>
+      $composableBuilder(column: $table.apId, builder: (column) => column);
+
+  GeneratedColumn<String> get apName =>
+      $composableBuilder(column: $table.apName, builder: (column) => column);
+
+  GeneratedColumn<String> get userMac =>
+      $composableBuilder(column: $table.userMac, builder: (column) => column);
+
+  GeneratedColumn<String> get userIp =>
+      $composableBuilder(column: $table.userIp, builder: (column) => column);
+
+  GeneratedColumn<double> get unitPrice =>
+      $composableBuilder(column: $table.unitPrice, builder: (column) => column);
 }
 
 class $$UsageObservationsTableTableTableManager extends RootTableManager<
@@ -14320,7 +14914,16 @@ class $$UsageObservationsTableTableTableManager extends RootTableManager<
             Value<String> profile = const Value.absent(),
             Value<String> cardType = const Value.absent(),
             Value<DateTime> firstSeenAt = const Value.absent(),
+            Value<DateTime?> lastSeenAt = const Value.absent(),
             Value<bool> dateIsApproximate = const Value.absent(),
+            Value<int> bytesIn = const Value.absent(),
+            Value<int> bytesOut = const Value.absent(),
+            Value<String?> uptimeText = const Value.absent(),
+            Value<int?> apId = const Value.absent(),
+            Value<String?> apName = const Value.absent(),
+            Value<String?> userMac = const Value.absent(),
+            Value<String?> userIp = const Value.absent(),
+            Value<double> unitPrice = const Value.absent(),
           }) =>
               UsageObservationsTableCompanion(
             id: id,
@@ -14329,7 +14932,16 @@ class $$UsageObservationsTableTableTableManager extends RootTableManager<
             profile: profile,
             cardType: cardType,
             firstSeenAt: firstSeenAt,
+            lastSeenAt: lastSeenAt,
             dateIsApproximate: dateIsApproximate,
+            bytesIn: bytesIn,
+            bytesOut: bytesOut,
+            uptimeText: uptimeText,
+            apId: apId,
+            apName: apName,
+            userMac: userMac,
+            userIp: userIp,
+            unitPrice: unitPrice,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -14338,7 +14950,16 @@ class $$UsageObservationsTableTableTableManager extends RootTableManager<
             required String profile,
             Value<String> cardType = const Value.absent(),
             Value<DateTime> firstSeenAt = const Value.absent(),
+            Value<DateTime?> lastSeenAt = const Value.absent(),
             Value<bool> dateIsApproximate = const Value.absent(),
+            Value<int> bytesIn = const Value.absent(),
+            Value<int> bytesOut = const Value.absent(),
+            Value<String?> uptimeText = const Value.absent(),
+            Value<int?> apId = const Value.absent(),
+            Value<String?> apName = const Value.absent(),
+            Value<String?> userMac = const Value.absent(),
+            Value<String?> userIp = const Value.absent(),
+            Value<double> unitPrice = const Value.absent(),
           }) =>
               UsageObservationsTableCompanion.insert(
             id: id,
@@ -14347,7 +14968,16 @@ class $$UsageObservationsTableTableTableManager extends RootTableManager<
             profile: profile,
             cardType: cardType,
             firstSeenAt: firstSeenAt,
+            lastSeenAt: lastSeenAt,
             dateIsApproximate: dateIsApproximate,
+            bytesIn: bytesIn,
+            bytesOut: bytesOut,
+            uptimeText: uptimeText,
+            apId: apId,
+            apName: apName,
+            userMac: userMac,
+            userIp: userIp,
+            unitPrice: unitPrice,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (
@@ -14934,7 +15564,10 @@ typedef $$ApDevicesTableTableCreateCompanionBuilder = ApDevicesTableCompanion
   required int connectionId,
   required String name,
   required String ip,
+  Value<String?> macAddress,
+  Value<String?> interfaceName,
   Value<String> vendor,
+  Value<bool> isAutoDiscovered,
   Value<DateTime?> lastCheckAt,
   Value<String> accessState,
 });
@@ -14944,7 +15577,10 @@ typedef $$ApDevicesTableTableUpdateCompanionBuilder = ApDevicesTableCompanion
   Value<int> connectionId,
   Value<String> name,
   Value<String> ip,
+  Value<String?> macAddress,
+  Value<String?> interfaceName,
   Value<String> vendor,
+  Value<bool> isAutoDiscovered,
   Value<DateTime?> lastCheckAt,
   Value<String> accessState,
 });
@@ -14970,8 +15606,18 @@ class $$ApDevicesTableTableFilterComposer
   ColumnFilters<String> get ip => $composableBuilder(
       column: $table.ip, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<String> get macAddress => $composableBuilder(
+      column: $table.macAddress, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get interfaceName => $composableBuilder(
+      column: $table.interfaceName, builder: (column) => ColumnFilters(column));
+
   ColumnFilters<String> get vendor => $composableBuilder(
       column: $table.vendor, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isAutoDiscovered => $composableBuilder(
+      column: $table.isAutoDiscovered,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get lastCheckAt => $composableBuilder(
       column: $table.lastCheckAt, builder: (column) => ColumnFilters(column));
@@ -15002,8 +15648,19 @@ class $$ApDevicesTableTableOrderingComposer
   ColumnOrderings<String> get ip => $composableBuilder(
       column: $table.ip, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get macAddress => $composableBuilder(
+      column: $table.macAddress, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get interfaceName => $composableBuilder(
+      column: $table.interfaceName,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get vendor => $composableBuilder(
       column: $table.vendor, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isAutoDiscovered => $composableBuilder(
+      column: $table.isAutoDiscovered,
+      builder: (column) => ColumnOrderings(column));
 
   ColumnOrderings<DateTime> get lastCheckAt => $composableBuilder(
       column: $table.lastCheckAt, builder: (column) => ColumnOrderings(column));
@@ -15033,8 +15690,17 @@ class $$ApDevicesTableTableAnnotationComposer
   GeneratedColumn<String> get ip =>
       $composableBuilder(column: $table.ip, builder: (column) => column);
 
+  GeneratedColumn<String> get macAddress => $composableBuilder(
+      column: $table.macAddress, builder: (column) => column);
+
+  GeneratedColumn<String> get interfaceName => $composableBuilder(
+      column: $table.interfaceName, builder: (column) => column);
+
   GeneratedColumn<String> get vendor =>
       $composableBuilder(column: $table.vendor, builder: (column) => column);
+
+  GeneratedColumn<bool> get isAutoDiscovered => $composableBuilder(
+      column: $table.isAutoDiscovered, builder: (column) => column);
 
   GeneratedColumn<DateTime> get lastCheckAt => $composableBuilder(
       column: $table.lastCheckAt, builder: (column) => column);
@@ -15074,7 +15740,10 @@ class $$ApDevicesTableTableTableManager extends RootTableManager<
             Value<int> connectionId = const Value.absent(),
             Value<String> name = const Value.absent(),
             Value<String> ip = const Value.absent(),
+            Value<String?> macAddress = const Value.absent(),
+            Value<String?> interfaceName = const Value.absent(),
             Value<String> vendor = const Value.absent(),
+            Value<bool> isAutoDiscovered = const Value.absent(),
             Value<DateTime?> lastCheckAt = const Value.absent(),
             Value<String> accessState = const Value.absent(),
           }) =>
@@ -15083,7 +15752,10 @@ class $$ApDevicesTableTableTableManager extends RootTableManager<
             connectionId: connectionId,
             name: name,
             ip: ip,
+            macAddress: macAddress,
+            interfaceName: interfaceName,
             vendor: vendor,
+            isAutoDiscovered: isAutoDiscovered,
             lastCheckAt: lastCheckAt,
             accessState: accessState,
           ),
@@ -15092,7 +15764,10 @@ class $$ApDevicesTableTableTableManager extends RootTableManager<
             required int connectionId,
             required String name,
             required String ip,
+            Value<String?> macAddress = const Value.absent(),
+            Value<String?> interfaceName = const Value.absent(),
             Value<String> vendor = const Value.absent(),
+            Value<bool> isAutoDiscovered = const Value.absent(),
             Value<DateTime?> lastCheckAt = const Value.absent(),
             Value<String> accessState = const Value.absent(),
           }) =>
@@ -15101,7 +15776,10 @@ class $$ApDevicesTableTableTableManager extends RootTableManager<
             connectionId: connectionId,
             name: name,
             ip: ip,
+            macAddress: macAddress,
+            interfaceName: interfaceName,
             vendor: vendor,
+            isAutoDiscovered: isAutoDiscovered,
             lastCheckAt: lastCheckAt,
             accessState: accessState,
           ),

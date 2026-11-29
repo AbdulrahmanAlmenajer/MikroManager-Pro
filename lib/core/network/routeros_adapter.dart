@@ -410,9 +410,9 @@ class RouterOsBinaryAdapter implements RouterOsAdapter {
     bool activeOnly = false,
   }) async {
     const v7Proplist =
-        'user,started,ended,active,uptime,download,upload,status,terminate-cause,calling-station-id,user-address';
+        '.id,user,started,ended,active,uptime,download,upload,status,terminate-cause,calling-station-id,user-address,nas-ip-address';
     const v6Proplist =
-        'user,customer,from-time,till-time,uptime,download,upload,active,terminate-cause,calling-station-id,user-ip';
+        '.id,user,customer,from-time,till-time,uptime,download,upload,active,terminate-cause,calling-station-id,user-ip,nas-ip-address,host-ip';
 
     final filterWords = activeOnly ? ['?active=true'] : const <String>[];
 

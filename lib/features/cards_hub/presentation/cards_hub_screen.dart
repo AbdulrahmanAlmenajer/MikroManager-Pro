@@ -156,7 +156,11 @@ class _CardsHubScreenState extends ConsumerState<CardsHubScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('مركز أدوات البطاقات والكروت'),
+        title: const Text(
+          'مركز الكروت والطباعة',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           if (activeRouter != null)
             Padding(
@@ -259,8 +263,8 @@ class _CardsHubScreenState extends ConsumerState<CardsHubScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => context.push('/task-resume', extra: task),
-                        child: const Text('استئناف'),
+                        onPressed: () => _showTaskDetails(context, task),
+                        child: const Text('التفاصيل'),
                       ),
                     ],
                   ),
@@ -344,12 +348,16 @@ class _CardsHubScreenState extends ConsumerState<CardsHubScreen> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          tool.title,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                        Expanded(
+                          child: Text(
+                            tool.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                         if (tool.badge != null) ...[
@@ -384,7 +392,7 @@ class _CardsHubScreenState extends ConsumerState<CardsHubScreen> {
                       tool.subtitle,
                       style: const TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary,
+                        color: Color(0xFFCBD5E1),
                         height: 1.3,
                       ),
                     ),
@@ -396,6 +404,35 @@ class _CardsHubScreenState extends ConsumerState<CardsHubScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _showTaskDetails(BuildContext context, TaskCheckpointInfo task) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حالة رفع الكروت'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('البروفايل: ${task.payload['profile'] ?? '—'}'),
+            Text('المعالج: ${task.processedItems} من ${task.totalItems}'),
+            Text('تم رفع: ${task.succeededItems}'),
+            Text('فشل: ${task.failedItems}'),
+            const SizedBox(height: 8),
+            const Text(
+              'استئناف الرفع التلقائي غير متاح لهذه الدفعة. تحقق من الكروت الموجودة في الراوتر قبل إعادة الرفع.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }

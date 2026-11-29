@@ -1,4 +1,3 @@
-// ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -10,6 +9,7 @@ import 'package:printing/printing.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../core/utils/pdf_generator_helper.dart';
 import '../../../core/widgets/task_progress_widget.dart';
 import '../data/reports_repository.dart';
 import '../domain/reports_notifier.dart';
@@ -24,29 +24,28 @@ class ReportsScreen extends ConsumerStatefulWidget {
 class _ReportsScreenState extends ConsumerState<ReportsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  String _directSalesFilter =
-      'all'; // 'all', 'hotspot', 'usermanager', 'printed', 'unprinted'
-  String _directSalesSearch = '';
-  int _salesPageLimit = 50;
+  final TextEditingController _searchCtrl = TextEditingController();
+  int _pageLimit = 50;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final honestReportAsync = ref.watch(honestReportProvider);
+    final periodReportAsync = ref.watch(periodUsageReportProvider);
     final paymentsAsync = ref.watch(paymentsListProvider);
     final auditLogsAsync = ref.watch(auditLogsProvider);
-    final cardSalesAsync = ref.watch(cardSalesListProvider);
     final progressState = ref.watch(reportsProgressProvider);
 
     return PopScope(
@@ -58,51 +57,56 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('التقارير والمبيعات والجرد'),
+          title: const Text(
+            'تقارير اليوزر منجر والمبيعات',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+          ),
           bottom: TabBar(
             controller: _tabController,
-            indicatorColor: AppColors.cyanAccent,
+            indicatorColor: Colors.white,
             indicatorWeight: 3,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
-            isScrollable: true,
             tabs: const [
-              Tab(icon: Icon(Icons.analytics_outlined), text: 'الأرقام الصادقة'),
               Tab(
-                  icon: Icon(Icons.compare_arrows_outlined),
-                  text: 'مقارنة الأنظمة'),
+                icon: Icon(Icons.bar_chart_rounded, size: 20),
+                text: 'الاستخدام والبث',
+              ),
               Tab(
-                  icon: Icon(Icons.point_of_sale_outlined),
-                  text: 'المبيعات المباشرة'),
-              Tab(icon: Icon(Icons.payments_outlined), text: 'التحصيلات الفعلية'),
-              Tab(icon: Icon(Icons.price_change_outlined), text: 'تسعير الفئات'),
-              Tab(icon: Icon(Icons.history_edu_outlined), text: 'سجل العمليات'),
+                icon: Icon(Icons.account_balance_wallet_outlined, size: 20),
+                text: 'التحصيل والأسعار',
+              ),
+              Tab(
+                icon: Icon(Icons.history_edu_outlined, size: 20),
+                text: 'سجل العمليات',
+              ),
             ],
           ),
           actions: [
             IconButton(
-              icon: const Icon(Icons.picture_as_pdf),
-              tooltip: 'تصدير تقرير PDF',
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              tooltip: 'تصدير PDF للتقرير المحدد',
               onPressed: () {
-                honestReportAsync
-                    .whenData((data) => _exportPdfHonestReport(context, data));
+                periodReportAsync.whenData(
+                  (rep) => _exportFilteredPdfReport(context, rep),
+                );
               },
             ),
             IconButton(
               icon: const Icon(Icons.table_chart_outlined),
-              tooltip: 'تصدير ملف CSV',
+              tooltip: 'تصدير CSV للتقرير المحدد',
               onPressed: () {
-                honestReportAsync
-                    .whenData((data) => _exportCsvHonestReport(context, data));
+                periodReportAsync.whenData(
+                  (rep) => _exportFilteredCsvReport(context, rep),
+                );
               },
             ),
             IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: 'تحديث البيانات',
+              icon: const Icon(Icons.refresh_rounded),
+              tooltip: 'تحديث من الراوتر واكتشاف نقاط البث',
               onPressed: () {
                 ref.invalidate(honestReportProvider);
                 ref.invalidate(paymentsListProvider);
-                ref.invalidate(cardSalesListProvider);
                 ref.invalidate(auditLogsProvider);
                 ref.invalidate(profilePricesListProvider);
               },
@@ -122,11 +126,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  _buildHonestNumbersTab(honestReportAsync),
-                  _buildComparisonTab(honestReportAsync),
-                  _buildDirectSalesTab(cardSalesAsync),
-                  _buildPaymentsTab(paymentsAsync),
-                  _buildProfilePricesTab(honestReportAsync),
+                  _buildUsageReportTab(honestReportAsync, periodReportAsync),
+                  _buildFinancialsAndPricesTab(honestReportAsync, paymentsAsync),
                   _buildAuditLogsTab(auditLogsAsync),
                 ],
               ),
@@ -138,31 +139,34 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
   }
 
   // =========================================================================
-  // Tab 1: Honest Numbers (Stock vs Estimated Sales vs Collections)
+  // Tab 1: User Manager Usage, Period Filters, Broadcast Points (APs) & GB
   // =========================================================================
 
-  Widget _buildHonestNumbersTab(AsyncValue<HonestReportData> reportAsync) {
-    return reportAsync.when(
+  Widget _buildUsageReportTab(
+    AsyncValue<HonestReportData> honestAsync,
+    AsyncValue<PeriodUsageReport> periodAsync,
+  ) {
+    return honestAsync.when(
       loading: () => const Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             CircularProgressIndicator(),
             SizedBox(height: 16),
-            Text('جاري حساب المخزون ومطابقة المبيعات التقديرية...'),
+            Text('جاري تحليل جلسات اليوزر منجر ونقاط البث...'),
           ],
         ),
       ),
       error: (e, _) => Center(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Icon(Icons.error_outline,
                   size: 48, color: AppColors.danger),
               const SizedBox(height: 12),
-              Text('خطأ في تحميل التقرير: $e', textAlign: TextAlign.center),
+              Text('تعذر تحميل التقرير: $e', textAlign: TextAlign.center),
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 onPressed: () => ref.invalidate(honestReportProvider),
@@ -173,984 +177,419 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           ),
         ),
       ),
-      data: (report) {
-        final stock = report.stock;
-        final sales = report.sales;
-        final payments = report.payments;
+      data: (honest) {
+        final periodReport = periodAsync.valueOrNull;
+        if (periodReport == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Notice banner if unpriced profiles exist
-              if (stock.unpricedProfiles.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.warning.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.warning),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.warning_amber_rounded,
-                          color: AppColors.warning),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'يوجد فئات (بروفايلات) غير مسعرة: ${stock.unpricedProfiles.join(", ")}. يرجى تحديد أسعارها لتكون القيمة المالية دقيقة.',
-                          style: const TextStyle(fontSize: 12),
+        final selectedPeriod = ref.watch(reportPeriodProvider);
+        final customStart = ref.watch(reportCustomStartProvider);
+        final customEnd = ref.watch(reportCustomEndProvider);
+        final apFilter = ref.watch(reportApFilterProvider);
+        final systemFilter = ref.watch(reportSystemFilterProvider);
+
+        // Compute unfiltered list for this period to discover all available AP names in dropdown
+        final allForPeriod = ReportsRepository.buildPeriodUsageReport(
+          observations: honest.allObservations,
+          profilePrices: honest.profilePrices,
+          activeUsernames: honest.activeUsernames,
+          period: selectedPeriod,
+          customStart: customStart,
+          customEnd: customEnd,
+          systemFilter: systemFilter,
+          apFilter: null,
+        );
+
+        final apNames = allForPeriod.byAccessPoint
+            .map((a) => a.apName)
+            .toSet()
+            .toList();
+
+        final visibleCount = periodReport.items.length > _pageLimit
+            ? _pageLimit
+            : periodReport.items.length;
+
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
+
+        return RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: () async {
+            ref.invalidate(honestReportProvider);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Unpriced Profiles Warning Banner
+                if (honest.stock.unpricedProfiles.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: AppColors.warning.withValues(alpha: 0.6)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            color: AppColors.warning, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'فئات غير مسعرة: ${honest.stock.unpricedProfiles.join("، ")}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: () => _tabController.animateTo(2),
-                        child: const Text('تسعير الآن'),
-                      ),
-                    ],
+                        TextButton(
+                          onPressed: () => _tabController.animateTo(1),
+                          child: const Text('تسعير'),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
 
-              // SECTION 1: Stock Summary (جرد المخزون الفعلي بالراوتر)
-              const Row(
-                children: [
-                  Icon(Icons.inventory_2_outlined,
-                      color: AppColors.cyanAccent, size: 20),
-                  SizedBox(width: 8),
-                  Text('جرد المخزون الحالي في الراوتر',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildStatCard(
-                      'المخزون الجاهز (غير مستخدم)',
-                      '${stock.unusedCards} كرت',
-                      '${stock.unusedValue.toStringAsFixed(0)} ر.ي',
-                      Icons.card_giftcard,
-                      AppColors.success,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _buildStatCard(
-                      'قيد الاستخدام (نشطة)',
-                      '${stock.activeCards} كرت',
-                      '${stock.activeValue.toStringAsFixed(0)} ر.ي',
-                      Icons.signal_cellular_alt,
-                      AppColors.cyanAccent,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _buildStatCard(
-                      'منتهية الصلاحية',
-                      '${stock.expiredCards} كرت',
-                      'مستهلكة',
-                      Icons.history_toggle_off,
-                      AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              // Hotspot vs User Manager Stock Breakdown
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                // 1. System Filter + Period Chips
+                _buildPeriodAndSystemBar(
+                  selectedPeriod: selectedPeriod,
+                  systemFilter: systemFilter,
+                  customStart: customStart,
+                  customEnd: customEnd,
                 ),
-                child: Row(
+                const SizedBox(height: 10),
+
+                // 2. Search & Access Point (Broadcast Point) Filter Row
+                Row(
                   children: [
                     Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppColors.cyanAccent,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Hotspot: ${stock.hotspotCardsCount} كرت (${stock.hotspotValue.toStringAsFixed(0)} ر.ي)',
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
+                      flex: 3,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        decoration: InputDecoration(
+                          hintText: 'بحث: كرت، باقة، ماك...',
+                          prefixIcon: const Icon(Icons.search, size: 19),
+                          suffixIcon: _searchCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 17),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    ref
+                                        .read(reportSearchQueryProvider.notifier)
+                                        .state = '';
+                                    setState(() => _pageLimit = 50);
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 10),
+                        ),
+                        onChanged: (v) {
+                          ref.read(reportSearchQueryProvider.notifier).state =
+                              v.trim();
+                          setState(() => _pageLimit = 50);
+                        },
                       ),
                     ),
-                    Container(
-                        height: 16, width: 1, color: Colors.grey.shade300),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppColors.navyPrimary,
-                              shape: BoxShape.circle,
-                            ),
+                      flex: 2,
+                      child: DropdownButtonFormField<String?>(
+                        value: (apFilter != null && apNames.contains(apFilter))
+                            ? apFilter
+                            : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'نقطة البث',
+                          isDense: true,
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('كل نقاط البث',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12)),
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'User Manager: ${stock.userManCardsCount} كرت (${stock.userManValue.toStringAsFixed(0)} ر.ي)',
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.bold),
+                          ...apNames.map(
+                            (name) => DropdownMenuItem<String?>(
+                              value: name,
+                              child: Text(name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12)),
                             ),
                           ),
                         ],
+                        onChanged: (val) {
+                          ref.read(reportApFilterProvider.notifier).state = val;
+                          setState(() => _pageLimit = 50);
+                        },
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 12),
 
-              // SECTION 2: Estimated Sales (المبيعات التقديرية بناءً على أول ظهور)
-              Card(
-                elevation: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.trending_up,
-                                  color: AppColors.cyanAccent, size: 20),
-                              SizedBox(width: 8),
-                              Text('المبيعات التقديرية (بناءً على أول ظهور)',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15)),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color:
-                                  AppColors.cyanAccent.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text('أرقام صادقة ومطابقة',
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.cyanAccent)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'ميكروتيك لا يسجل تاريخ بيع الكرت للمشترك، بل يسجل لحظة بدء الاستهلاك، لذا يتم رصد أول ظهور للكارت لاحتساب المبيعات بدقة.',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.textSecondary),
-                      ),
-                      const Divider(height: 24),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildSalesMetricTile(
-                              'مبيعات اليوم',
-                              '${sales.today.cardsCount} كرت',
-                              '${sales.today.totalEstimatedAmount.toStringAsFixed(0)} ر.ي',
-                              sales.today.hasApproximateDates,
-                            ),
-                          ),
-                          Expanded(
-                            child: _buildSalesMetricTile(
-                              'آخر 7 أيام',
-                              '${sales.last7Days.cardsCount} كرت',
-                              '${sales.last7Days.totalEstimatedAmount.toStringAsFixed(0)} ر.ي',
-                              sales.last7Days.hasApproximateDates,
-                            ),
-                          ),
-                          Expanded(
-                            child: _buildSalesMetricTile(
-                              'آخر 30 يوماً',
-                              '${sales.last30Days.cardsCount} كرت',
-                              '${sales.last30Days.totalEstimatedAmount.toStringAsFixed(0)} ر.ي',
-                              sales.last30Days.hasApproximateDates,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.cyanAccent.withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'مبيعات Hotspot: ${sales.hotspotRevenue.toStringAsFixed(0)} ر.ي (${sales.hotspotCardsCount} كرت)',
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.cyanAccent),
-                            ),
-                            Text(
-                              'مبيعات User Manager: ${sales.userManRevenue.toStringAsFixed(0)} ر.ي (${sales.userManCardsCount} كرت)',
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.navyPrimary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // SECTION 3: Reconciliation (المطابقة مع التحصيل الفعلي والعجز)
-              Card(
-                elevation: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.account_balance,
-                              color: AppColors.success, size: 20),
-                          SizedBox(width: 8),
-                          Text('المطابقة المالية والتحصيل',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 15)),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('إجمالي التحصيل الفعلي المستلم',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary)),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${payments.totalPayments.toStringAsFixed(0)} ر.ي',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 18,
-                                      color: AppColors.success),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('فارق التحصيل (عجز / فائض)',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary)),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${payments.balance >= 0 ? "+" : ""}${payments.balance.toStringAsFixed(0)} ر.ي',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 18,
-                                    color: payments.balance >= 0
-                                        ? AppColors.success
-                                        : AppColors.danger,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.success,
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: () => _showAddPaymentDialog(context),
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('إضافة دفعة'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // SECTION 4: Recent Observations List
-              const Text('آخر الكروت المسجلة قيد الاستخدام',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              const SizedBox(height: 10),
-              if (sales.recentObservations.isEmpty)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Text('لا توجد ملاحظات استخدام مسجلة حتى الآن.',
-                        style: TextStyle(color: AppColors.textSecondary)),
-                  ),
-                )
-              else
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: sales.recentObservations.take(10).length,
-                  itemBuilder: (context, idx) {
-                    final obs = sales.recentObservations[idx];
-                    final price = report.profilePrices[obs.profile] ?? 0.0;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor:
-                              AppColors.cyanAccent.withValues(alpha: 0.15),
-                          child: const Icon(Icons.wifi,
-                              color: AppColors.cyanAccent, size: 18),
-                        ),
-                        title: Text(obs.cardName,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 14)),
-                        subtitle: Text(
-                          'الفئة: ${obs.profile}  |  ${DateFormat('yyyy/MM/dd HH:mm').format(obs.firstSeenAt)}',
-                          style: const TextStyle(
-                              fontSize: 11, color: AppColors.textSecondary),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (obs.dateIsApproximate)
-                              Container(
-                                margin: const EdgeInsets.only(left: 8),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color:
-                                      AppColors.warning.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text('تاريخ تقريبي',
-                                    style: TextStyle(
-                                        fontSize: 10,
-                                        color: AppColors.warning)),
-                              ),
-                            Text('${price.toStringAsFixed(0)} ر.ي',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: AppColors.cyanAccent)),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // =========================================================================
-  // Tab 2: Comparison (Hotspot vs User Manager)
-  // =========================================================================
-
-  Widget _buildComparisonTab(AsyncValue<HonestReportData> reportAsync) {
-    return reportAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('خطأ في مقارنة الأنظمة: $e')),
-      data: (report) {
-        final c = report.comparison;
-        final totalRev = c.hotspotRevenue + c.userManRevenue;
-        final hsShare =
-            totalRev > 0 ? (c.hotspotRevenue / totalRev) * 100 : 0.0;
-        final umShare =
-            totalRev > 0 ? (c.userManRevenue / totalRev) * 100 : 0.0;
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Leading System Banner
-              Card(
-                color: c.leadingSystem == 'User Manager'
-                    ? AppColors.navyPrimary
-                    : (c.leadingSystem == 'Hotspot'
-                        ? AppColors.cyanAccent
-                        : const Color(0xFF334155)),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.emoji_events,
-                          color: Colors.amber, size: 36),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'النظام الأكثر مساهمة في الإيرادات',
-                              style: TextStyle(
-                                  color: Colors.white70, fontSize: 12),
-                            ),
-                            Text(
-                              c.leadingSystem,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 18,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'إجمالي الإيراد: ${totalRev.toStringAsFixed(0)} ر.ي',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Side-by-Side Comparison Cards
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Hotspot Card
-                  Expanded(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 12,
-                                  height: 12,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.cyanAccent,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'Hotspot',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 16),
-                            _buildComparisonMetric(
-                                'الكروت الكلية', '${c.hotspotTotalCards} كرت'),
-                            _buildComparisonMetric(
-                                'الكروت النشطة', '${c.hotspotActiveCards} كرت'),
-                            _buildComparisonMetric('الإيراد التقديري',
-                                '${c.hotspotRevenue.toStringAsFixed(0)} ر.ي'),
-                            _buildComparisonMetric('متوسط سعر الكرت',
-                                '${c.hotspotAveragePrice.toStringAsFixed(0)} ر.ي'),
-                            _buildComparisonMetric('الحصة من المبيعات',
-                                '${hsShare.toStringAsFixed(1)}%'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // User Manager Card
-                  Expanded(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 12,
-                                  height: 12,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.navyPrimary,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'User Manager',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 16),
-                            _buildComparisonMetric(
-                                'الكروت الكلية', '${c.userManTotalCards} كرت'),
-                            _buildComparisonMetric(
-                                'الكروت النشطة', '${c.userManActiveCards} كرت'),
-                            _buildComparisonMetric('الإيراد التقديري',
-                                '${c.userManRevenue.toStringAsFixed(0)} ر.ي'),
-                            _buildComparisonMetric('متوسط سعر الكرت',
-                                '${c.userManAveragePrice.toStringAsFixed(0)} ر.ي'),
-                            _buildComparisonMetric('الحصة من المبيعات',
-                                '${umShare.toStringAsFixed(1)}%'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Top Profiles Breakdown
-              const Text(
-                'الفئات (البروفايلات) الأكثر طلباً حسب النظام',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Hotspot Profiles
-                  Expanded(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('أعلى بروفايلات Hotspot',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: AppColors.cyanAccent)),
-                            const SizedBox(height: 8),
-                            if (c.topHotspotProfiles.isEmpty)
-                              const Text('لا توجد بيانات',
-                                  style: TextStyle(
-                                      fontSize: 11, color: Colors.grey))
-                            else
-                              ...c.topHotspotProfiles.entries.map((e) =>
-                                  Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 3),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                            child: Text(e.key,
-                                                style: const TextStyle(
-                                                    fontSize: 11),
-                                                overflow:
-                                                    TextOverflow.ellipsis)),
-                                        Text('${e.value} كرت',
-                                            style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold)),
-                                      ],
-                                    ),
-                                  )),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // User Manager Profiles
-                  Expanded(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('أعلى بروفايلات User Manager',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: AppColors.navyPrimary)),
-                            const SizedBox(height: 8),
-                            if (c.topUserManProfiles.isEmpty)
-                              const Text('لا توجد بيانات',
-                                  style: TextStyle(
-                                      fontSize: 11, color: Colors.grey))
-                            else
-                              ...c.topUserManProfiles.entries.map((e) =>
-                                  Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 3),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                            child: Text(e.key,
-                                                style: const TextStyle(
-                                                    fontSize: 11),
-                                                overflow:
-                                                    TextOverflow.ellipsis)),
-                                        Text('${e.value} كرت',
-                                            style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold)),
-                                      ],
-                                    ),
-                                  )),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildComparisonMetric(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 11, color: AppColors.textSecondary)),
-          Text(value,
-              style:
-                  const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
-
-  // =========================================================================
-  // Tab 3: Direct Card Sales (المبيعات المباشرة)
-  // =========================================================================
-
-  Widget _buildDirectSalesTab(
-      AsyncValue<List<CardSalesTableData>> cardSalesAsync) {
-    return cardSalesAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) =>
-          Center(child: Text('خطأ في تحميل المبيعات المباشرة: $e')),
-      data: (sales) {
-        // Filter sales
-        final filtered = sales.where((s) {
-          if (_directSalesSearch.isNotEmpty) {
-            final query = _directSalesSearch.toLowerCase();
-            if (!s.username.toLowerCase().contains(query) &&
-                !(s.customerName?.toLowerCase().contains(query) ?? false) &&
-                !s.profile.toLowerCase().contains(query)) {
-              return false;
-            }
-          }
-          switch (_directSalesFilter) {
-            case 'hotspot':
-              return s.cardType == 'hotspot';
-            case 'usermanager':
-              return s.cardType == 'usermanager';
-            case 'printed':
-              return s.isPrinted;
-            case 'unprinted':
-              return !s.isPrinted;
-            case 'all':
-            default:
-              return true;
-          }
-        }).toList();
-
-        final totalRevenue =
-            filtered.fold<double>(0.0, (acc, s) => acc + s.price);
-        final hsCount = filtered.where((s) => s.cardType == 'hotspot').length;
-        final umCount =
-            filtered.where((s) => s.cardType == 'usermanager').length;
-
-        return Scaffold(
-          floatingActionButton: FloatingActionButton.extended(
-            backgroundColor: AppColors.cyanAccent,
-            foregroundColor: Colors.white,
-            onPressed: () => _showAddSaleDialog(context),
-            icon: const Icon(Icons.add_shopping_cart),
-            label: const Text('تسجيل عملية بيع'),
-          ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Summary Metric Bar
+                // 3. Period Summary Totals (Cards Count + Total Revenue + Total GB)
                 Row(
                   children: [
                     Expanded(
                       child: _buildStatCard(
-                        'إجمالي المبيعات المباشرة',
-                        '${filtered.length} عملية',
-                        '${totalRevenue.toStringAsFixed(0)} ر.ي',
-                        Icons.point_of_sale,
-                        AppColors.cyanAccent,
+                        'الكروت المستخدمة',
+                        '${periodReport.totalCardsUsed} كرت',
+                        _periodTitle(selectedPeriod, customStart, customEnd),
+                        Icons.confirmation_number_outlined,
+                        AppColors.primary,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildStatCard(
-                        'مبيعات Hotspot',
-                        '$hsCount كرت',
-                        'مباشرة',
-                        Icons.wifi,
-                        Colors.orange,
+                        'إجمالي السعر',
+                        '${periodReport.totalRevenue.toStringAsFixed(0)} ر.ي',
+                        'مبيعات الفترة',
+                        Icons.payments_outlined,
+                        AppColors.addGreen,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildStatCard(
-                        'مبيعات User Manager',
-                        '$umCount كرت',
-                        'مباشرة',
-                        Icons.manage_accounts,
-                        AppColors.navyPrimary,
+                        'إجمالي الجيجا',
+                        periodReport.formattedTotalGb,
+                        'الاستهلاك الكلي',
+                        Icons.data_usage_rounded,
+                        const Color(0xFF0284C7),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
 
-                // Filters
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                // 4. Compact Stock Overview Strip
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF1E293B)
+                          : AppColors.border,
+                    ),
+                  ),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
-                      ChoiceChip(
-                        label: const Text('كافة المبيعات'),
-                        selected: _directSalesFilter == 'all',
-                        onSelected: (val) {
-                          if (val) setState(() => _directSalesFilter = 'all');
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Hotspot'),
-                        selected: _directSalesFilter == 'hotspot',
-                        onSelected: (val) {
-                          if (val) {
-                            setState(() => _directSalesFilter = 'hotspot');
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('User Manager'),
-                        selected: _directSalesFilter == 'usermanager',
-                        onSelected: (val) {
-                          if (val) {
-                            setState(() => _directSalesFilter = 'usermanager');
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('المطبوعة'),
-                        selected: _directSalesFilter == 'printed',
-                        onSelected: (val) {
-                          if (val) {
-                            setState(() => _directSalesFilter = 'printed');
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('غير المطبوعة'),
-                        selected: _directSalesFilter == 'unprinted',
-                        onSelected: (val) {
-                          if (val) {
-                            setState(() => _directSalesFilter = 'unprinted');
-                          }
-                        },
-                      ),
+                      _buildMiniStockBadge(
+                          'جاهز بالراوتر', '${honest.stock.unusedCards}', AppColors.addGreen),
+                      _buildMiniStockBadge(
+                          'متصل نشط', '${honest.stock.activeCards}', const Color(0xFF0284C7)),
+                      _buildMiniStockBadge(
+                          'منتهي', '${honest.stock.expiredCards}', AppColors.textSecondary),
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
 
-                // Search Bar
-                TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'بحث باسم الكرت، البروفايل، أو العميل...',
-                    prefixIcon: Icon(Icons.search, size: 20),
-                    isDense: true,
+                // 5. Breakdown by Broadcast Point (نقاط البث)
+                if (allForPeriod.byAccessPoint.isNotEmpty) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.cell_tower_rounded,
+                              size: 18, color: AppColors.primary),
+                          const SizedBox(width: 6),
+                          Text(
+                            'تقرير نقاط البث (${allForPeriod.byAccessPoint.length})',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ],
+                      ),
+                      if (apFilter != null)
+                        TextButton(
+                          onPressed: () {
+                            ref.read(reportApFilterProvider.notifier).state =
+                                null;
+                          },
+                          child: const Text('إظهار الكل',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                    ],
                   ),
-                  onChanged: (val) =>
-                      setState(() => _directSalesSearch = val.trim()),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 92,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: allForPeriod.byAccessPoint.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, idx) {
+                        final ap = allForPeriod.byAccessPoint[idx];
+                        final isSelected = apFilter == ap.apName;
+                        return InkWell(
+                          onTap: () {
+                            ref.read(reportApFilterProvider.notifier).state =
+                                isSelected ? null : ap.apName;
+                            setState(() => _pageLimit = 50);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            width: 165,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? AppColors.primary.withValues(alpha: 0.12)
+                                  : (isDark
+                                      ? const Color(0xFF0F172A)
+                                      : Colors.white),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isSelected
+                                    ? AppColors.primary
+                                    : (isDark
+                                        ? const Color(0xFF334155)
+                                        : AppColors.border),
+                                width: isSelected ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.wifi_tethering,
+                                      size: 14,
+                                      color: isSelected
+                                          ? AppColors.primary
+                                          : AppColors.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        ap.apName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  '${ap.cardsCount} كرت • ${ap.totalSales.toStringAsFixed(0)} ر.ي',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.addGreen,
+                                  ),
+                                ),
+                                Text(
+                                  'الاستهلاك: ${ap.formattedGb}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: Color(0xFF0284C7),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
 
-                // Sales List
-                if (filtered.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 36),
-                    child: Center(
-                      child: Text(
-                          'لا توجد مبيعات مباشرة مسجلة مطابقة لهذا الفلتر.',
-                          style: TextStyle(color: AppColors.textSecondary)),
+                // 6. Detailed Cards Used List
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'تفاصيل الكروت المستخدمة (${periodReport.items.length})',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    Text(
+                      'المرتبة من الأحدث',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: theme.textTheme.bodySmall?.color
+                            ?.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                if (periodReport.items.isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 32, horizontal: 16),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.receipt_long_outlined,
+                              size: 48,
+                              color: AppColors.textSecondary
+                                  .withValues(alpha: 0.5),
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'لا توجد كروت مستخدمة في الفترة أو نقطة البث المحددة.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   )
                 else
                   ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: filtered.length > _salesPageLimit
-                        ? _salesPageLimit
-                        : filtered.length,
+                    itemCount: visibleCount,
                     itemBuilder: (context, idx) {
-                      final item = filtered[idx];
-                      final isUm = item.cardType == 'usermanager';
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: isUm
-                                ? AppColors.navyPrimary.withValues(alpha: 0.15)
-                                : AppColors.cyanAccent.withValues(alpha: 0.15),
-                            child: Icon(
-                              isUm ? Icons.manage_accounts : Icons.wifi,
-                              color: isUm
-                                  ? AppColors.navyPrimary
-                                  : AppColors.cyanAccent,
-                              size: 18,
-                            ),
-                          ),
-                          title: Row(
-                            children: [
-                              Text(item.username,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14)),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: isUm
-                                      ? AppColors.navyPrimary
-                                          .withValues(alpha: 0.1)
-                                      : AppColors.cyanAccent
-                                          .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  isUm ? 'User Manager' : 'Hotspot',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: isUm
-                                        ? AppColors.navyPrimary
-                                        : AppColors.cyanAccent,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            'الفئة: ${item.profile}  |  ${DateFormat('yyyy/MM/dd HH:mm').format(item.soldAt)}'
-                            '${item.customerName != null ? " | العميل: ${item.customerName}" : ""}',
-                            style: const TextStyle(
-                                fontSize: 11, color: AppColors.textSecondary),
-                          ),
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text('${item.price.toStringAsFixed(0)} ر.ي',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14,
-                                      color: AppColors.success)),
-                              Text(
-                                item.isPrinted ? 'مطبوع' : 'غير مطبوع',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: item.isPrinted
-                                      ? AppColors.textSecondary
-                                      : AppColors.warning,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
+                      final item = periodReport.items[idx];
+                      return _buildUsedCardTile(item, isDark);
                     },
                   ),
-                if (filtered.length > _salesPageLimit)
+
+                if (periodReport.items.length > _pageLimit)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.only(top: 10),
                     child: Center(
                       child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.cyanAccent,
-                          side: const BorderSide(color: AppColors.cyanAccent),
-                        ),
                         onPressed: () {
-                          setState(() {
-                            _salesPageLimit += 50;
-                          });
+                          setState(() => _pageLimit += 50);
                         },
                         icon: const Icon(Icons.expand_more),
                         label: Text(
-                            'عرض المزيد ($_salesPageLimit من ${filtered.length})'),
+                          'عرض المزيد ($_pageLimit من ${periodReport.items.length})',
+                        ),
                       ),
                     ),
                   ),
@@ -1162,154 +601,604 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     );
   }
 
-  // =========================================================================
-  // Tab 4: Payments Management (التحصيلات الفعلية)
-  // =========================================================================
+  Widget _buildPeriodAndSystemBar({
+    required ReportPeriodFilter selectedPeriod,
+    required String systemFilter,
+    DateTime? customStart,
+    DateTime? customEnd,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // System selector chips (User Manager primary, Hotspot optional)
+        Row(
+          children: [
+            _buildFilterChip(
+              label: 'يوزر منجر (الرئيسي)',
+              selected: systemFilter == 'usermanager',
+              onTap: () {
+                ref.read(reportSystemFilterProvider.notifier).state =
+                    'usermanager';
+                setState(() => _pageLimit = 50);
+              },
+            ),
+            const SizedBox(width: 6),
+            _buildFilterChip(
+              label: 'هوتسبوت',
+              selected: systemFilter == 'hotspot',
+              onTap: () {
+                ref.read(reportSystemFilterProvider.notifier).state = 'hotspot';
+                setState(() => _pageLimit = 50);
+              },
+            ),
+            const SizedBox(width: 6),
+            _buildFilterChip(
+              label: 'الكل',
+              selected: systemFilter == 'all',
+              onTap: () {
+                ref.read(reportSystemFilterProvider.notifier).state = 'all';
+                setState(() => _pageLimit = 50);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
 
-  Widget _buildPaymentsTab(AsyncValue<List<PaymentsTableData>> paymentsAsync) {
-    return paymentsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('خطأ في تحميل التحصيلات: $e')),
-      data: (payments) {
-        return Scaffold(
-          floatingActionButton: FloatingActionButton.extended(
-            backgroundColor: AppColors.success,
-            foregroundColor: Colors.white,
-            onPressed: () => _showAddPaymentDialog(context),
-            icon: const Icon(Icons.add),
-            label: const Text('تسجيل تحصيل جديد'),
-          ),
-          body: payments.isEmpty
-              ? const Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.payments_outlined,
-                          size: 64, color: AppColors.textSecondary),
-                      SizedBox(height: 16),
-                      Text('لا توجد دفعات أو تحصيلات مالية مسجلة بعد.',
-                          style: TextStyle(color: AppColors.textSecondary)),
-                    ],
+        // Date Period selector chips
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _buildPeriodChip('اليوم', ReportPeriodFilter.today, selectedPeriod),
+              _buildPeriodChip('أمس', ReportPeriodFilter.yesterday, selectedPeriod),
+              _buildPeriodChip(
+                  'هذا الأسبوع', ReportPeriodFilter.thisWeek, selectedPeriod),
+              _buildPeriodChip(
+                  'هذا الشهر', ReportPeriodFilter.thisMonth, selectedPeriod),
+              ActionChip(
+                avatar: const Icon(Icons.calendar_today, size: 15),
+                label: Text(
+                  selectedPeriod == ReportPeriodFilter.customDay &&
+                          customStart != null
+                      ? DateFormat('yyyy/MM/dd').format(customStart)
+                      : 'تحديد يوم',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight:
+                        selectedPeriod == ReportPeriodFilter.customDay
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: payments.length,
-                  itemBuilder: (context, index) {
-                    final item = payments[index];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor:
-                              AppColors.success.withValues(alpha: 0.15),
-                          child: const Icon(Icons.monetization_on,
-                              color: AppColors.success),
-                        ),
-                        title: Text(
-                          '${item.amount.toStringAsFixed(0)} ر.ي',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                        subtitle: Text(
-                          '${item.note ?? "بدون ملاحظات"}  •  ${DateFormat('yyyy/MM/dd HH:mm').format(item.receivedAt)}',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline,
-                              color: AppColors.danger),
-                          tooltip: 'حذف التحصيل',
-                          onPressed: () =>
-                              _confirmDeletePayment(context, item.id),
-                        ),
-                      ),
-                    );
-                  },
                 ),
-        );
-      },
+                backgroundColor:
+                    selectedPeriod == ReportPeriodFilter.customDay
+                        ? AppColors.primary.withValues(alpha: 0.16)
+                        : null,
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: customStart ?? DateTime.now(),
+                    firstDate: DateTime(2022),
+                    lastDate: DateTime.now().add(const Duration(days: 1)),
+                  );
+                  if (picked != null) {
+                    ref.read(reportCustomStartProvider.notifier).state = picked;
+                    ref.read(reportPeriodProvider.notifier).state =
+                        ReportPeriodFilter.customDay;
+                    setState(() => _pageLimit = 50);
+                  }
+                },
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.date_range, size: 15),
+                label: Text(
+                  selectedPeriod == ReportPeriodFilter.customRange &&
+                          customStart != null &&
+                          customEnd != null
+                      ? '${DateFormat('MM/dd').format(customStart)} - ${DateFormat('MM/dd').format(customEnd)}'
+                      : 'فترة مخصصة',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight:
+                        selectedPeriod == ReportPeriodFilter.customRange
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                  ),
+                ),
+                backgroundColor:
+                    selectedPeriod == ReportPeriodFilter.customRange
+                        ? AppColors.primary.withValues(alpha: 0.16)
+                        : null,
+                onPressed: () async {
+                  final range = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2022),
+                    lastDate: DateTime.now().add(const Duration(days: 1)),
+                    initialDateRange: (customStart != null && customEnd != null)
+                        ? DateTimeRange(start: customStart, end: customEnd)
+                        : DateTimeRange(
+                            start:
+                                DateTime.now().subtract(const Duration(days: 7)),
+                            end: DateTime.now(),
+                          ),
+                  );
+                  if (range != null) {
+                    ref.read(reportCustomStartProvider.notifier).state =
+                        range.start;
+                    ref.read(reportCustomEndProvider.notifier).state = range.end;
+                    ref.read(reportPeriodProvider.notifier).state =
+                        ReportPeriodFilter.customRange;
+                    setState(() => _pageLimit = 50);
+                  }
+                },
+              ),
+              const SizedBox(width: 6),
+              _buildPeriodChip('الكل', ReportPeriodFilter.all, selectedPeriod),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
+  Widget _buildFilterChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      selected: selected,
+      selectedColor: AppColors.primary.withValues(alpha: 0.2),
+      onSelected: (_) => onTap(),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
+  Widget _buildPeriodChip(
+      String label, ReportPeriodFilter value, ReportPeriodFilter current) {
+    final isSelected = value == current;
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        selected: isSelected,
+        selectedColor: AppColors.primary.withValues(alpha: 0.2),
+        onSelected: (v) {
+          if (v) {
+            ref.read(reportPeriodProvider.notifier).state = value;
+            setState(() => _pageLimit = 50);
+          }
+        },
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+
+  Widget _buildMiniStockBadge(String label, String value, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          '$label: ',
+          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+              fontSize: 11.5, fontWeight: FontWeight.bold, color: color),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUsedCardTile(CardUsageReportItem item, bool isDark) {
+    final isUm = item.cardType == 'usermanager';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 17,
+                  backgroundColor: isUm
+                      ? const Color(0xFF8B5CF6).withValues(alpha: 0.14)
+                      : const Color(0xFF0284C7).withValues(alpha: 0.14),
+                  child: Icon(
+                    isUm ? Icons.manage_accounts_rounded : Icons.wifi_rounded,
+                    size: 18,
+                    color: isUm
+                        ? const Color(0xFF8B5CF6)
+                        : const Color(0xFF0284C7),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              item.cardName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          if (item.isCurrentlyActive) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: AppColors.addGreen.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'متصل',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.addGreen,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        '${item.profile} • ${DateFormat('yyyy/MM/dd HH:mm').format(item.usedAt)}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${item.price.toStringAsFixed(0)} ر.ي',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                        color: AppColors.addGreen,
+                      ),
+                    ),
+                    Text(
+                      item.formattedGb,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0284C7),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cell_tower_rounded,
+                          size: 12, color: AppColors.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        'نقطة البث: ${item.apName}',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (item.uptimeText != null && item.uptimeText!.isNotEmpty)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'المدة: ${item.uptimeText}',
+                      style: const TextStyle(
+                          fontSize: 10.5, color: AppColors.textSecondary),
+                    ),
+                  ),
+                if (item.dateIsApproximate)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'تاريخ تقريبي',
+                      style: TextStyle(fontSize: 10, color: AppColors.warning),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _periodTitle(
+      ReportPeriodFilter p, DateTime? start, DateTime? end) {
+    switch (p) {
+      case ReportPeriodFilter.today:
+        return 'اليوم';
+      case ReportPeriodFilter.yesterday:
+        return 'أمس';
+      case ReportPeriodFilter.thisWeek:
+        return 'آخر 7 أيام';
+      case ReportPeriodFilter.thisMonth:
+        return 'هذا الشهر';
+      case ReportPeriodFilter.customDay:
+        return start != null
+            ? DateFormat('yyyy/MM/dd').format(start)
+            : 'يوم محدد';
+      case ReportPeriodFilter.customRange:
+        return (start != null && end != null)
+            ? '${DateFormat('MM/dd').format(start)}-${DateFormat('MM/dd').format(end)}'
+            : 'فترة مخصصة';
+      case ReportPeriodFilter.all:
+        return 'كل السجل';
+    }
+  }
+
   // =========================================================================
-  // Tab 3: Profile Prices (تسعير الفئات)
+  // Tab 2: Financials (Payments & Reconciliation) + Profile Prices
   // =========================================================================
 
-  Widget _buildProfilePricesTab(AsyncValue<HonestReportData> reportAsync) {
+  Widget _buildFinancialsAndPricesTab(
+    AsyncValue<HonestReportData> reportAsync,
+    AsyncValue<List<PaymentsTableData>> paymentsAsync,
+  ) {
     return reportAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('خطأ في تحميل الأسعار: $e')),
+      error: (e, _) => Center(child: Text('خطأ في تحميل المالية: $e')),
       data: (report) {
+        final payments = report.payments;
         final prices = report.profilePrices;
         final unpriced = report.stock.unpricedProfiles;
         final allProfiles = {...prices.keys, ...unpriced}.toList()..sort();
 
-        if (allProfiles.isEmpty) {
-          return const Center(
-            child: Text('لا توجد فئات كروت بالراوتر حالياً.'),
-          );
-        }
+        return Scaffold(
+          floatingActionButton: FloatingActionButton.extended(
+            backgroundColor: AppColors.addGreen,
+            foregroundColor: Colors.white,
+            onPressed: () => _showAddPaymentDialog(context),
+            icon: const Icon(Icons.add),
+            label: const Text('تسجيل تحصيل'),
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 84),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Financial Reconciliation
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('إجمالي التحصيل المسجل',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textSecondary)),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${payments.totalPayments.toStringAsFixed(0)} ر.ي',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 18,
+                                  color: AppColors.addGreen,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('الفرق عن مبيعات 30 يوم',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textSecondary)),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${payments.balance >= 0 ? "+" : ""}${payments.balance.toStringAsFixed(0)} ر.ي',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 18,
+                                  color: payments.balance >= 0
+                                      ? AppColors.addGreen
+                                      : AppColors.danger,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: allProfiles.length,
-          itemBuilder: (context, index) {
-            final profile = allProfiles[index];
-            final price = prices[profile];
-            final isUnpriced = price == null || price == 0.0;
+                // Profile Prices Section
+                const Text(
+                  'تسعير الباقات (لحساب إجمالي المبيعات تلقائياً)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                const SizedBox(height: 8),
+                if (allProfiles.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(
+                          child: Text('لا توجد باقات مكتشفة بالراوتر حالياً.')),
+                    ),
+                  )
+                else
+                  ...allProfiles.map((profile) {
+                    final price = prices[profile];
+                    final isUnpriced = price == null || price == 0.0;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: isUnpriced
+                              ? AppColors.warning.withValues(alpha: 0.18)
+                              : AppColors.primary.withValues(alpha: 0.14),
+                          child: Icon(
+                            isUnpriced
+                                ? Icons.warning_amber_rounded
+                                : Icons.sell_outlined,
+                            color: isUnpriced
+                                ? AppColors.warning
+                                : AppColors.primary,
+                            size: 20,
+                          ),
+                        ),
+                        title: Text(profile,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 14)),
+                        subtitle: Text(
+                          isUnpriced
+                              ? 'غير مسعر بعد'
+                              : '${price.toStringAsFixed(0)} ر.ي للكرت',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isUnpriced
+                                ? AppColors.warning
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                        trailing: OutlinedButton(
+                          onPressed: () =>
+                              _showEditPriceDialog(context, profile, price ?? 0.0),
+                          child: Text(isUnpriced ? 'تسعير' : 'تعديل'),
+                        ),
+                      ),
+                    );
+                  }),
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: isUnpriced
-                      ? AppColors.warning.withValues(alpha: 0.2)
-                      : AppColors.cyanAccent.withValues(alpha: 0.2),
-                  child: Icon(
-                    isUnpriced
-                        ? Icons.warning_amber_rounded
-                        : Icons.label_important_outline,
-                    color:
-                        isUnpriced ? AppColors.warning : AppColors.cyanAccent,
-                  ),
+                const SizedBox(height: 18),
+                const Text(
+                  'سجل الدفعات والتحصيلات المستلمة',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
-                title: Text(profile,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                  isUnpriced
-                      ? 'غير مسعر بعد'
-                      : 'السعر الحالي: ${price.toStringAsFixed(0)} ر.ي',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isUnpriced
-                        ? AppColors.warning
-                        : AppColors.textSecondary,
-                  ),
+                const SizedBox(height: 8),
+                paymentsAsync.when(
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Text('خطأ: $e'),
+                  data: (list) {
+                    if (list.isEmpty) {
+                      return const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Center(
+                            child: Text('لا توجد دفعات تحصيل مسجلة بعد.',
+                                style:
+                                    TextStyle(color: AppColors.textSecondary)),
+                          ),
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: list
+                          .map(
+                            (item) => Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor:
+                                      AppColors.addGreen.withValues(alpha: 0.15),
+                                  child: const Icon(Icons.monetization_on,
+                                      color: AppColors.addGreen),
+                                ),
+                                title: Text(
+                                  '${item.amount.toStringAsFixed(0)} ر.ي',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15),
+                                ),
+                                subtitle: Text(
+                                  '${item.note ?? "بدون ملاحظات"} • ${DateFormat('yyyy/MM/dd HH:mm').format(item.receivedAt)}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.textSecondary),
+                                ),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: AppColors.danger),
+                                  onPressed: () =>
+                                      _confirmDeletePayment(context, item.id),
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    );
+                  },
                 ),
-                trailing: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.cardBackground,
-                    foregroundColor: AppColors.cyanAccent,
-                  ),
-                  onPressed: () =>
-                      _showEditPriceDialog(context, profile, price ?? 0.0),
-                  icon: const Icon(Icons.edit, size: 14),
-                  label: Text(isUnpriced ? 'تحديد السعر' : 'تعديل'),
-                ),
-              ),
-            );
-          },
+              ],
+            ),
+          ),
         );
       },
     );
   }
 
   // =========================================================================
-  // Tab 4: Audit Logs (سجل العمليات)
+  // Tab 3: Audit Logs
   // =========================================================================
 
-  Widget _buildAuditLogsTab(AsyncValue auditLogsAsync) {
+  Widget _buildAuditLogsTab(AsyncValue<List<AuditLogsTableData>> auditLogsAsync) {
     return auditLogsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('خطأ في تحميل سجل العمليات: $e')),
@@ -1324,10 +1213,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     color: AppColors.textSecondary.withValues(alpha: 0.5)),
                 const SizedBox(height: 12),
                 const Text('لا توجد عمليات مسجلة في السجل',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary)),
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ],
             ),
           );
@@ -1336,7 +1223,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
         final dateFormat = DateFormat('yyyy/MM/dd HH:mm:ss');
 
         return ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           itemCount: logs.length,
           itemBuilder: (context, index) {
             final log = logs[index];
@@ -1354,24 +1241,24 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 iconData = Icons.delete_outline;
                 break;
               case 'generate':
-                badgeColor = AppColors.success;
+                badgeColor = AppColors.addGreen;
                 iconData = Icons.flash_on;
                 break;
               default:
-                badgeColor = AppColors.cyanAccent;
+                badgeColor = AppColors.primary;
                 iconData = Icons.info_outline;
             }
 
             return Card(
-              margin: const EdgeInsets.only(bottom: 10),
+              margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: CircleAvatar(
                   backgroundColor: badgeColor.withValues(alpha: 0.15),
-                  child: Icon(iconData, color: badgeColor),
+                  child: Icon(iconData, color: badgeColor, size: 20),
                 ),
                 title: Text(log.description,
                     style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 14)),
+                        fontWeight: FontWeight.bold, fontSize: 13.5)),
                 subtitle: Text('بواسطة: ${log.performedBy}  |  $timeStr',
                     style: const TextStyle(
                         fontSize: 11, color: AppColors.textSecondary)),
@@ -1391,225 +1278,50 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     );
   }
 
-  // =========================================================================
-  // Dialogs & Helpers
-  // =========================================================================
-
   Widget _buildStatCard(String title, String mainValue, String subValue,
       IconData icon, Color color) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         child: Column(
           children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 6),
-            Text(mainValue,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 14, color: color)),
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 5),
+            Text(
+              mainValue,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 13.5, color: color),
+            ),
             const SizedBox(height: 2),
-            Text(subValue,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            const SizedBox(height: 4),
-            Text(title,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 10)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSalesMetricTile(
-      String label, String count, String value, bool isApprox) {
-    return Column(
-      children: [
-        Text(label,
-            style:
-                const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-        const SizedBox(height: 4),
-        Text(count,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        const SizedBox(height: 2),
-        Text(value,
-            style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: AppColors.cyanAccent)),
-        if (isApprox)
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: Text('(تاريخ تقريبي)',
-                style: TextStyle(fontSize: 9, color: AppColors.warning)),
-          ),
-      ],
-    );
-  }
-
-  void _showAddSaleDialog(BuildContext context) {
-    String cardType = 'hotspot';
-    final userCtrl = TextEditingController();
-    final profileCtrl = TextEditingController(text: 'default');
-    final priceCtrl = TextEditingController(text: '500');
-    final customerCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.point_of_sale, color: AppColors.cyanAccent),
-              SizedBox(width: 8),
-              Text('تسجيل مبيعات كرت مباشرة'),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Text('Hotspot'),
-                        selected: cardType == 'hotspot',
-                        onSelected: (val) {
-                          if (val) setDlgState(() => cardType = 'hotspot');
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Text('User Manager'),
-                        selected: cardType == 'usermanager',
-                        onSelected: (val) {
-                          if (val) setDlgState(() => cardType = 'usermanager');
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: userCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم الكرت / الكود *',
-                    prefixIcon: Icon(Icons.tag),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: profileCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'الفئة (البروفايل) *',
-                          prefixIcon: Icon(Icons.folder_special),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: priceCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'السعر (ر.ي) *',
-                          prefixIcon: Icon(Icons.attach_money),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: customerCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم العميل / المشترى (اختياري)',
-                    prefixIcon: Icon(Icons.person_outline),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم هاتف العميل (اختياري)',
-                    prefixIcon: Icon(Icons.phone_outlined),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: notesCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظات إضافية (اختياري)',
-                    prefixIcon: Icon(Icons.note_outlined),
-                  ),
-                ),
-              ],
+            Text(
+              title,
+              maxLines: 1,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.cyanAccent,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () async {
-                final username = userCtrl.text.trim();
-                final profile = profileCtrl.text.trim();
-                final price = double.tryParse(priceCtrl.text.trim()) ?? 0.0;
-                if (username.isEmpty || profile.isEmpty || price <= 0) return;
-
-                final session = ref.read(sessionControllerProvider).session;
-                final connectionId = session?.connectionId ?? 0;
-
-                await ref.read(reportsRepositoryProvider).recordCardSale(
-                      connectionId: connectionId,
-                      cardType: cardType,
-                      username: username,
-                      profile: profile,
-                      price: price,
-                      soldBy: session?.username ?? 'admin',
-                      customerName: customerCtrl.text.trim().isEmpty
-                          ? null
-                          : customerCtrl.text.trim(),
-                      customerPhone: phoneCtrl.text.trim().isEmpty
-                          ? null
-                          : phoneCtrl.text.trim(),
-                      notes: notesCtrl.text.trim().isEmpty
-                          ? null
-                          : notesCtrl.text.trim(),
-                    );
-
-                if (ctx.mounted) Navigator.pop(ctx);
-                ref.invalidate(cardSalesListProvider);
-                ref.invalidate(honestReportProvider);
-              },
-              child: const Text('تسجيل البيع'),
+            const SizedBox(height: 2),
+            Text(
+              subValue,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 9.5, color: AppColors.textSecondary),
             ),
           ],
         ),
       ),
     );
   }
+
+  // =========================================================================
+  // Dialogs
+  // =========================================================================
 
   void _showAddPaymentDialog(BuildContext context) {
     final amountController = TextEditingController();
@@ -1738,129 +1450,135 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
   }
 
   // =========================================================================
-  // Export PDF & CSV
+  // Arabic RTL PDF & CSV Export for Filtered Usage Report
   // =========================================================================
 
-  void _exportPdfHonestReport(
-      BuildContext context, HonestReportData data) async {
-    final pdf = pw.Document();
+  Future<void> _exportFilteredPdfReport(
+      BuildContext context, PeriodUsageReport report) async {
+    await PdfGeneratorHelper.ensureFontsLoaded();
+    final theme = PdfGeneratorHelper.resolvedTheme;
+    final pdf = pw.Document(theme: theme, compress: true);
+
+    final periodLabel = _periodTitle(
+      ref.read(reportPeriodProvider),
+      ref.read(reportCustomStartProvider),
+      ref.read(reportCustomEndProvider),
+    );
 
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(32),
-        build: (pw.Context context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Header(
-                level: 0,
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text('MikroManager Pro - Honest Numbers Report',
-                        style: pw.TextStyle(
-                            fontSize: 18, fontWeight: pw.FontWeight.bold)),
-                    pw.Text(
-                        DateFormat('yyyy/MM/dd HH:mm').format(DateTime.now()),
-                        style: const pw.TextStyle(fontSize: 12)),
-                  ],
-                ),
+        margin: const pw.EdgeInsets.all(24),
+        textDirection: pw.TextDirection.rtl,
+        build: (pw.Context ctx) {
+          return [
+            pw.Header(
+              level: 0,
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    'تقرير مبيعات واستخدام الكروت ($periodLabel)',
+                    style: const pw.TextStyle(
+                        fontSize: 16, fontWeight: pw.FontWeight.bold),
+                  ),
+                  pw.Text(
+                    DateFormat('yyyy/MM/dd HH:mm').format(DateTime.now()),
+                    style: const pw.TextStyle(fontSize: 10),
+                  ),
+                ],
               ),
-              pw.SizedBox(height: 16),
-              pw.Text('Stock Inventory Summary:',
-                  style: pw.TextStyle(
-                      fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              pw.Bullet(
-                  text:
-                      'Unused Stock: ${data.stock.unusedCards} cards (Est. Value: ${data.stock.unusedValue.toStringAsFixed(0)} YER)'),
-              pw.Bullet(
-                  text:
-                      'Active In-Use: ${data.stock.activeCards} cards (Est. Value: ${data.stock.activeValue.toStringAsFixed(0)} YER)'),
-              pw.Bullet(text: 'Expired: ${data.stock.expiredCards} cards'),
-              pw.SizedBox(height: 16),
-              pw.Text('Estimated Sales (First Usage Observation):',
-                  style: pw.TextStyle(
-                      fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              pw.Bullet(
-                  text:
-                      'Today: ${data.sales.today.cardsCount} cards (${data.sales.today.totalEstimatedAmount.toStringAsFixed(0)} YER)'),
-              pw.Bullet(
-                  text:
-                      'Last 7 Days: ${data.sales.last7Days.cardsCount} cards (${data.sales.last7Days.totalEstimatedAmount.toStringAsFixed(0)} YER)'),
-              pw.Bullet(
-                  text:
-                      'Last 30 Days: ${data.sales.last30Days.cardsCount} cards (${data.sales.last30Days.totalEstimatedAmount.toStringAsFixed(0)} YER)'),
-              pw.SizedBox(height: 16),
-              pw.Text('Hotspot vs User Manager Comparison:',
-                  style: pw.TextStyle(
-                      fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              pw.Bullet(
-                  text: 'Leading System: ${data.comparison.leadingSystem}'),
-              pw.Bullet(
-                  text:
-                      'Hotspot Revenue: ${data.comparison.hotspotRevenue.toStringAsFixed(0)} YER (${data.comparison.hotspotTotalCards} cards)'),
-              pw.Bullet(
-                  text:
-                      'User Manager Revenue: ${data.comparison.userManRevenue.toStringAsFixed(0)} YER (${data.comparison.userManTotalCards} cards)'),
-              pw.SizedBox(height: 16),
-              pw.Text('Reconciliation & Payments:',
-                  style: pw.TextStyle(
-                      fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              pw.Bullet(
-                  text:
-                      'Total Recorded Collections: ${data.payments.totalPayments.toStringAsFixed(0)} YER'),
-              pw.Bullet(
-                  text:
-                      'Collection Balance (vs 30-day sales): ${data.payments.balance >= 0 ? "+" : ""}${data.payments.balance.toStringAsFixed(0)} YER'),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                color: PdfColors.grey100,
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+                children: [
+                  pw.Text('عدد الكروت: ${report.totalCardsUsed}',
+                      style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                  pw.Text(
+                      'إجمالي السعر: ${report.totalRevenue.toStringAsFixed(0)} ر.ي',
+                      style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                  pw.Text('إجمالي الجيجا: ${report.formattedTotalGb}',
+                      style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                ],
+              ),
+            ),
+            if (report.byAccessPoint.isNotEmpty) ...[
+              pw.SizedBox(height: 12),
+              pw.Text('ملخص نقاط البث:',
+                  style: const pw.TextStyle(
+                      fontSize: 12, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 4),
+              pw.TableHelper.fromTextArray(
+                headers: ['الجيجا', 'إجمالي السعر', 'عدد الكروت', 'نقطة البث'],
+                data: report.byAccessPoint
+                    .map((a) => [
+                          a.formattedGb,
+                          '${a.totalSales.toStringAsFixed(0)} ر.ي',
+                          '${a.cardsCount}',
+                          a.apName,
+                        ])
+                    .toList(),
+              ),
             ],
-          );
+            pw.SizedBox(height: 14),
+            pw.Text('تفاصيل الكروت المستخدمة:',
+                style:
+                    const pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 4),
+            pw.TableHelper.fromTextArray(
+              headers: [
+                'السعر',
+                'الاستهلاك',
+                'نقطة البث',
+                'تاريخ الاستخدام',
+                'الباقة',
+                'الكرت',
+              ],
+              data: report.items
+                  .take(600)
+                  .map((i) => [
+                        i.price.toStringAsFixed(0),
+                        i.formattedGb,
+                        i.apName,
+                        DateFormat('MM/dd HH:mm').format(i.usedAt),
+                        i.profile,
+                        i.cardName,
+                      ])
+                  .toList(),
+            ),
+          ];
         },
       ),
     );
 
     await Printing.layoutPdf(
       onLayout: (format) async => pdf.save(),
-      name: 'MikroManager_Honest_Report.pdf',
+      name: 'MikroManager_UM_Usage_Report.pdf',
     );
   }
 
-  void _exportCsvHonestReport(
-      BuildContext context, HonestReportData data) async {
+  Future<void> _exportFilteredCsvReport(
+      BuildContext context, PeriodUsageReport report) async {
     final buffer = StringBuffer();
-    buffer.writeln('Category,Metric,Value');
-    buffer.writeln('Stock,Unused Cards,${data.stock.unusedCards}');
-    buffer.writeln('Stock,Unused Value YER,${data.stock.unusedValue}');
-    buffer.writeln('Stock,Active Cards,${data.stock.activeCards}');
-    buffer.writeln('Stock,Active Value YER,${data.stock.activeValue}');
-    buffer.writeln('Stock,Expired Cards,${data.stock.expiredCards}');
-    buffer.writeln('Sales,Today Count,${data.sales.today.cardsCount}');
     buffer.writeln(
-        'Sales,Today Estimated YER,${data.sales.today.totalEstimatedAmount}');
+        'Username,System,Profile,AccessPoint,UsedAt,TotalBytes,FormattedData,Price');
+    for (final i in report.items) {
+      buffer.writeln(
+        '${i.cardName},${i.cardType},${i.profile},"${i.apName}",${i.usedAt.toIso8601String()},${i.totalBytes},"${i.formattedGb}",${i.price.toStringAsFixed(0)}',
+      );
+    }
     buffer.writeln(
-        'Sales,Last 30 Days Count,${data.sales.last30Days.cardsCount}');
-    buffer.writeln(
-        'Sales,Last 30 Days Estimated YER,${data.sales.last30Days.totalEstimatedAmount}');
-    buffer
-        .writeln('Payments,Total Collected YER,${data.payments.totalPayments}');
-    buffer.writeln('Payments,Balance YER,${data.payments.balance}');
-    buffer
-        .writeln('Comparison,Leading System,${data.comparison.leadingSystem}');
-    buffer.writeln(
-        'Comparison,Hotspot Revenue YER,${data.comparison.hotspotRevenue}');
-    buffer.writeln(
-        'Comparison,Hotspot Cards,${data.comparison.hotspotTotalCards}');
-    buffer.writeln(
-        'Comparison,User Manager Revenue YER,${data.comparison.userManRevenue}');
-    buffer.writeln(
-        'Comparison,User Manager Cards,${data.comparison.userManTotalCards}');
+        'TOTAL,${report.totalCardsUsed},,,,${report.totalBytesUsed},"${report.formattedTotalGb}",${report.totalRevenue.toStringAsFixed(0)}');
 
     final bytes = Uint8List.fromList(utf8.encode(buffer.toString()));
     await Printing.sharePdf(
-        bytes: bytes, filename: 'mikromanager_honest_report.csv');
+        bytes: bytes, filename: 'mikromanager_usage_report.csv');
   }
 }

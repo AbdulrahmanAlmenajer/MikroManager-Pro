@@ -175,8 +175,26 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
       final reportsRepo = _ref.read(reportsRepositoryProvider);
       final localPrices = await reportsRepo.getProfilePrices(connId);
 
-      final users = await _repo.getUsers(adapter);
       final profiles = await _repo.getProfiles(adapter);
+      final initialParsedProfiles = profiles
+          .map((profile) => UmProfileModel.fromMap(
+                profile,
+                isV7: adapter.isV7,
+                fallbackPrice: localPrices[profile['name']?.toString()],
+              ))
+          .where((profile) => profile.name.isNotEmpty)
+          .toList();
+
+      // The generator only needs profile names to become usable. Publish them
+      // before loading the much larger user and active-session tables.
+      state = state.copyWith(
+        profiles: profiles,
+        parsedProfiles: initialParsedProfiles,
+        isLoading: true,
+        isFromCache: false,
+      );
+
+      final users = await _repo.getUsers(adapter);
       final sessions = await _repo.getSessions(adapter);
 
       // Map active sessions
@@ -193,6 +211,9 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
       final parsedProfiles = await _repo.getParsedProfiles(
         adapter,
         localPrices: localPrices,
+        rawProfiles: profiles,
+        rawUsers: users,
+        rawSessions: sessions,
       );
 
       // Save profiles into cache

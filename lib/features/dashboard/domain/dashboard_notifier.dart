@@ -12,12 +12,16 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
 
 class DashboardKpiData {
   final double totalSalesAmount;
+  final double todaySalesAmount;
+  final int todayBytesUsed;
   final int generatedLast30Days;
   final int soldCardsCount;
   final int remainingCardsCount;
 
   const DashboardKpiData({
     this.totalSalesAmount = 0.0,
+    this.todaySalesAmount = 0.0,
+    this.todayBytesUsed = 0,
     this.generatedLast30Days = 0,
     this.soldCardsCount = 0,
     this.remainingCardsCount = 0,
@@ -32,13 +36,30 @@ final dashboardKpiProvider =
   final connId = activeRouter?.id ?? 1;
 
   try {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+
     final sales = await (db.select(db.cardSalesTable)
           ..where((t) => t.connectionId.equals(connId)))
         .get();
     final totalSales = sales.fold<double>(0.0, (acc, s) => acc + s.price);
     final soldCount = sales.length;
 
-    final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30));
+    // Today's usage observations (sales value & GB used)
+    final todayObs = await (db.select(db.usageObservationsTable)
+          ..where((t) =>
+              t.connectionId.equals(connId) &
+              t.firstSeenAt.isBiggerOrEqualValue(todayStart)))
+        .get();
+
+    double todaySales = 0.0;
+    int todayBytes = 0;
+    for (final obs in todayObs) {
+      todaySales += obs.unitPrice;
+      todayBytes += obs.bytesIn + obs.bytesOut;
+    }
+
+    final thirtyDaysAgo = now.subtract(const Duration(days: 30));
     final batches = await (db.select(db.voucherBatchesTable)
           ..where((t) =>
               t.routerId.equals(connId) &
@@ -51,6 +72,8 @@ final dashboardKpiProvider =
 
     return DashboardKpiData(
       totalSalesAmount: totalSales,
+      todaySalesAmount: todaySales,
+      todayBytesUsed: todayBytes,
       generatedLast30Days: generatedCount,
       soldCardsCount: soldCount,
       remainingCardsCount: remaining,
@@ -143,6 +166,8 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   Timer? _timer;
   double _timeCounter = 0;
 
+  bool _pollingPaused = false;
+
   DashboardNotifier(this._ref, this._repo) : super(DashboardState()) {
     initDashboard();
   }
@@ -153,10 +178,25 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     _startPolling();
   }
 
-  void _startPolling() {
+  void pausePolling() {
+    _pollingPaused = true;
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
-      refreshMetrics(silent: true);
+    _timer = null;
+  }
+
+  void resumePolling() {
+    if (!_pollingPaused) return;
+    _pollingPaused = false;
+    _startPolling();
+  }
+
+  void _startPolling() {
+    if (_pollingPaused) return;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!_pollingPaused) {
+        refreshMetrics(silent: true);
+      }
     });
   }
 

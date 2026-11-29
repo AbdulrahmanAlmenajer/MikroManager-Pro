@@ -7,7 +7,6 @@ import '../../../core/utils/pdf_generator_helper.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../../vouchers/domain/unified_card_model.dart';
 import '../../vouchers/domain/vouchers_notifier.dart';
-import '../../vouchers/presentation/template_gallery_screen.dart';
 import '../domain/um_profile_model.dart';
 import '../domain/userman_notifier.dart';
 

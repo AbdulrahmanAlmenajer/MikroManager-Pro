@@ -175,7 +175,7 @@ class UserManagerV6Adapter {
       cmd.add('?active=true');
     }
     const proplist =
-        'user,customer,from-time,till-time,uptime,download,upload,active,terminate-cause,calling-station-id,user-ip';
+        '.id,user,customer,from-time,till-time,uptime,download,upload,active,terminate-cause,calling-station-id,user-ip,nas-ip-address,host-ip';
     final res = await client.executeSentence(
       withProplist(cmd, proplist),
       commandTimeout: _kUmQueryTimeout,

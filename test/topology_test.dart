@@ -28,6 +28,7 @@ void main() {
           ip: '192.168.10.1',
           vendor: 'Ubiquiti',
           accessState: 'ok',
+          isAutoDiscovered: false,
         ),
         const ApDevicesTableData(
           id: 2,
@@ -36,6 +37,7 @@ void main() {
           ip: '192.168.20.1',
           vendor: 'MikroTik',
           accessState: 'ok',
+          isAutoDiscovered: false,
         ),
       ];
 

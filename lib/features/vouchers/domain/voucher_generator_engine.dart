@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:math';
 import '../../../core/utils/pdf_generator_helper.dart';
 
@@ -18,6 +19,87 @@ class VoucherGeneratorEngine {
   static const String _safeAlphanumeric = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   static const String _safeAlpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+  /// Async wrapper that offloads large batches (500..10000+) to a background isolate.
+  static Future<List<VoucherCardData>> generateBatchAsync({
+    required int quantity,
+    required String profile,
+    required double price,
+    String prefix = '',
+    int codeLength = 8,
+    VoucherCodeType codeType = VoucherCodeType.numeric,
+    CredentialMode credentialMode = CredentialMode.identical,
+    bool? sameUserAndPass,
+    int passwordLength = 4,
+    VoucherCodeType passwordCodeType = VoucherCodeType.numeric,
+    String? validity,
+    String? networkName,
+    bool enableSerial = false,
+    String serialPrefix = 'SN-',
+    int serialStart = 1,
+    int serialPadding = 4,
+  }) async {
+    if (quantity < 500) {
+      return generateBatch(
+        quantity: quantity,
+        profile: profile,
+        price: price,
+        prefix: prefix,
+        codeLength: codeLength,
+        codeType: codeType,
+        credentialMode: credentialMode,
+        sameUserAndPass: sameUserAndPass,
+        passwordLength: passwordLength,
+        passwordCodeType: passwordCodeType,
+        validity: validity,
+        networkName: networkName,
+        enableSerial: enableSerial,
+        serialPrefix: serialPrefix,
+        serialStart: serialStart,
+        serialPadding: serialPadding,
+      );
+    }
+
+    try {
+      return await Isolate.run(() => generateBatch(
+            quantity: quantity,
+            profile: profile,
+            price: price,
+            prefix: prefix,
+            codeLength: codeLength,
+            codeType: codeType,
+            credentialMode: credentialMode,
+            sameUserAndPass: sameUserAndPass,
+            passwordLength: passwordLength,
+            passwordCodeType: passwordCodeType,
+            validity: validity,
+            networkName: networkName,
+            enableSerial: enableSerial,
+            serialPrefix: serialPrefix,
+            serialStart: serialStart,
+            serialPadding: serialPadding,
+          ));
+    } catch (_) {
+      return generateBatch(
+        quantity: quantity,
+        profile: profile,
+        price: price,
+        prefix: prefix,
+        codeLength: codeLength,
+        codeType: codeType,
+        credentialMode: credentialMode,
+        sameUserAndPass: sameUserAndPass,
+        passwordLength: passwordLength,
+        passwordCodeType: passwordCodeType,
+        validity: validity,
+        networkName: networkName,
+        enableSerial: enableSerial,
+        serialPrefix: serialPrefix,
+        serialStart: serialStart,
+        serialPadding: serialPadding,
+      );
+    }
+  }
+
   /// Generate a batch of unique voucher cards with optional sequential serial numbers
   static List<VoucherCardData> generateBatch({
     required int quantity,
@@ -37,6 +119,8 @@ class VoucherGeneratorEngine {
     int serialStart = 1,
     int serialPadding = 4,
   }) {
+    if (quantity <= 0) return const [];
+
     final Random random = Random.secure();
     final Set<String> generatedCodes = {};
     final List<VoucherCardData> vouchers = [];
@@ -64,9 +148,18 @@ class VoucherGeneratorEngine {
     final passCharPool = getCharPool(passwordCodeType);
 
     final targetLength = codeLength - prefix.length;
-    final int safeTargetLength = targetLength > 0 ? targetLength : 4;
+    int safeTargetLength = targetLength > 0 ? targetLength : 4;
+
+    // Combination capacity guard: auto-expand suffix length if requested quantity
+    // approaches combinatorial limit so 5000+ batch never spins on collisions.
+    double possibleCombinations = pow(charPool.length, safeTargetLength).toDouble();
+    while (possibleCombinations < quantity * 2.5 && safeTargetLength < 16) {
+      safeTargetLength++;
+      possibleCombinations = pow(charPool.length, safeTargetLength).toDouble();
+    }
 
     int serialIndex = 0;
+    int consecutiveCollisions = 0;
     while (vouchers.length < quantity) {
       final StringBuffer codeBuffer = StringBuffer(prefix);
       for (int i = 0; i < safeTargetLength; i++) {
@@ -75,6 +168,7 @@ class VoucherGeneratorEngine {
       final code = codeBuffer.toString();
 
       if (!generatedCodes.contains(code)) {
+        consecutiveCollisions = 0;
         generatedCodes.add(code);
 
         String password;
@@ -111,6 +205,12 @@ class VoucherGeneratorEngine {
             serialNumber: serial,
           ),
         );
+      } else {
+        consecutiveCollisions++;
+        if (consecutiveCollisions > 2000 && safeTargetLength < 18) {
+          safeTargetLength++;
+          consecutiveCollisions = 0;
+        }
       }
     }
 

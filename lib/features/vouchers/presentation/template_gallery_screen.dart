@@ -6,12 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
-
-final voucherTemplatesStreamProvider =
-    StreamProvider<List<VoucherTemplatesTableData>>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db.select(db.voucherTemplatesTable).watch();
-});
+import '../domain/vouchers_notifier.dart';
 
 class TemplateGalleryScreen extends ConsumerWidget {
   const TemplateGalleryScreen({super.key});
@@ -158,7 +153,9 @@ class TemplateGalleryScreen extends ConsumerWidget {
                           const SizedBox(height: 4),
                           const Text('المستخدم: 77123456',
                               style: TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.bold)),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary)),
                           const Text('كلمة السر: 9876',
                               style: TextStyle(
                                   fontSize: 10,

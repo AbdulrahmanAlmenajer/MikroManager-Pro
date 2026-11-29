@@ -169,6 +169,8 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
       label: Text(label),
       selected: isSelected,
       selectedColor: AppColors.cyanAccent,
+      backgroundColor: Colors.white,
+      side: const BorderSide(color: AppColors.border),
       labelStyle: TextStyle(
         fontSize: 11,
         color: isSelected ? Colors.white : AppColors.textPrimary,

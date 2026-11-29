@@ -270,11 +270,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: Icon(Icons.router, size: 32, color: Colors.white),
                   ),
                   const SizedBox(height: 12),
-                  const Text('MikroManager Pro',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                          color: AppColors.textPrimary)),
+                  Text(
+                    'MikroManager Pro',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
                   const Text('الإصدار 1.0.0 (Build 1) | معمارية Clean + Drift',
                       style: TextStyle(
                           fontSize: 12, color: AppColors.textSecondary)),
@@ -329,17 +332,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildSectionHeader(String title, IconData icon) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final headerColor =
+        isDark ? AppColors.cyanAccent : AppColors.primary;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8, right: 4),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.cyanAccent),
+          Icon(icon, size: 18, color: headerColor),
           const SizedBox(width: 6),
-          Text(title,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.textPrimary)),
+          Text(
+            title,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: headerColor,
+            ),
+          ),
         ],
       ),
     );

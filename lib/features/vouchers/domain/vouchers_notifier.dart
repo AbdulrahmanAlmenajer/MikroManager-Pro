@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/services/background_operation_service.dart';
 import '../../../core/session/router_session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/tasks/task_runner.dart';
@@ -450,6 +452,11 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
         state = state.copyWith(isUploading: true);
         final adapter = await _ref.read(activeAdapterProvider.future);
         if (adapter != null) {
+          await BackgroundOperationService.start(
+            title: 'رفع كروت MikroManager Pro',
+            detail: 'جاري رفع 0 من $quantity كرت إلى الراوتر...',
+            progressPercent: 1,
+          );
           // Pause background polling during upload so router CPU load stays ~0-1%
           try {
             _ref.read(dashboardControllerProvider.notifier).pausePolling();
@@ -484,6 +491,15 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
                     totalCount: total,
                     uploadProgress: total > 0 ? (current / total) : 0.0,
                   );
+                }
+                if (current == total || current % 10 == 0) {
+                  final pct =
+                      total > 0 ? ((current / total) * 100).round().clamp(1, 100) : 1;
+                  unawaited(BackgroundOperationService.updateProgress(
+                    title: 'رفع كروت MikroManager Pro',
+                    detail: 'تم رفع $current من $total كرت',
+                    progressPercent: pct,
+                  ));
                 }
                 if (checkpointId != null) {
                   taskRunner.updateProgress(
@@ -522,6 +538,7 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
             }
             rethrow;
           } finally {
+            await BackgroundOperationService.stop();
             try {
               _ref.read(dashboardControllerProvider.notifier).resumePolling();
             } catch (_) {}
@@ -633,6 +650,11 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
             'الراوتر غير متصل أو اتصال القراءة فقط لا يسمح بالإضافة. تأكد من الاتصال بصلاحية Write/Full.');
       }
 
+      await BackgroundOperationService.start(
+        title: 'اعتماد ورفع الكروت',
+        detail: 'جاري فحص التكرار ورفع ${state.currentVouchers.length} كرت...',
+        progressPercent: 1,
+      );
       // Pause dashboard polling during heavy commit so CPU impact remains minimal
       try {
         _ref.read(dashboardControllerProvider.notifier).pausePolling();
@@ -686,6 +708,15 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
                 totalCount: total,
                 uploadProgress: total > 0 ? (current / total) : 0.0,
               );
+            }
+            if (current == total || current % 10 == 0) {
+              final pct =
+                  total > 0 ? ((current / total) * 100).round().clamp(1, 100) : 1;
+              unawaited(BackgroundOperationService.updateProgress(
+                title: 'اعتماد ورفع الكروت',
+                detail: 'تم رفع $current من $total كرت إلى الراوتر',
+                progressPercent: pct,
+              ));
             }
             if (checkpointId != null) {
               taskRunner.updateProgress(
@@ -749,6 +780,7 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
 
         return true;
       } finally {
+        await BackgroundOperationService.stop();
         try {
           _ref.read(dashboardControllerProvider.notifier).resumePolling();
         } catch (_) {}

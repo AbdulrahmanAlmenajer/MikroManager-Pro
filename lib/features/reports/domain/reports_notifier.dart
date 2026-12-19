@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/services/background_operation_service.dart';
 import '../../../core/session/router_session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/utils/cancellation_token.dart';
@@ -103,6 +105,13 @@ final honestReportProvider = FutureProvider<HonestReportData>((ref) async {
     ref.read(dashboardControllerProvider.notifier).pausePolling();
   } catch (_) {}
 
+  // Keep device awake & protect sockets via Android Foreground Service during heavy sync
+  await BackgroundOperationService.start(
+    title: 'جلب تقارير MikroManager Pro',
+    detail: 'جاري الاتصال بالراوتر وتحليل البطاقات...',
+    progressPercent: 1,
+  );
+
   // Real stage weights reflecting actual router/DB workload (1% -> 100%, no fake timers).
   const totalStages = 8;
   void setProgress({
@@ -114,16 +123,22 @@ final honestReportProvider = FutureProvider<HonestReportData>((ref) async {
     bool isCancelled = false,
     bool isError = false,
   }) {
+    final clamped = percent.clamp(0.01, 1.0);
     ref.read(reportsProgressProvider.notifier).state = TaskProgressState(
       currentStage: stage,
       totalStages: totalStages,
       stageTitle: title,
       detailText: detail,
-      progressPercent: percent.clamp(0.01, 1.0),
+      progressPercent: clamped,
       isCompleted: isCompleted,
       isCancelled: isCancelled,
       isError: isError,
     );
+    unawaited(BackgroundOperationService.updateProgress(
+      title: 'تقارير MikroManager Pro — $title',
+      detail: detail,
+      progressPercent: (clamped * 100).round().clamp(1, 100),
+    ));
   }
 
   try {
@@ -458,6 +473,7 @@ final honestReportProvider = FutureProvider<HonestReportData>((ref) async {
     );
     rethrow;
   } finally {
+    await BackgroundOperationService.stop();
     try {
       ref.read(dashboardControllerProvider.notifier).resumePolling();
     } catch (_) {}

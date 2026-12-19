@@ -75,14 +75,21 @@ flutter {
     source = "../.."
 }
 
-// Automatically produce MikroManager-Pro.apk alongside every release build
+// Automatically produce MikroManager-Pro*.apk alongside every release build (universal + split-per-abi)
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     doLast {
         val apkDir = rootProject.layout.buildDirectory.dir("app/outputs/flutter-apk").get().asFile
-        val defaultApk = file("$apkDir/app-release.apk")
-        val namedApk = file("$apkDir/MikroManager-Pro.apk")
-        if (defaultApk.exists()) {
-            defaultApk.copyTo(namedApk, overwrite = true)
+        val mapping = mapOf(
+            "app-release.apk" to "MikroManager-Pro.apk",
+            "app-arm64-v8a-release.apk" to "MikroManager-Pro-arm64-v8a.apk",
+            "app-armeabi-v7a-release.apk" to "MikroManager-Pro-armeabi-v7a.apk",
+            "app-x86_64-release.apk" to "MikroManager-Pro-x86_64.apk"
+        )
+        mapping.forEach { (srcName, dstName) ->
+            val src = file("$apkDir/$srcName")
+            if (src.exists()) {
+                src.copyTo(file("$apkDir/$dstName"), overwrite = true)
+            }
         }
     }
 }

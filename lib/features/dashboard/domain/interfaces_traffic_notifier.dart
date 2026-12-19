@@ -34,6 +34,7 @@ class InterfacesTrafficState {
     double? currentTxMbps,
     bool? isLoading,
     String? errorMessage,
+    bool clearError = false,
     bool? isRecordingDaily,
   }) {
     return InterfacesTrafficState(
@@ -43,7 +44,7 @@ class InterfacesTrafficState {
       currentRxMbps: currentRxMbps ?? this.currentRxMbps,
       currentTxMbps: currentTxMbps ?? this.currentTxMbps,
       isLoading: isLoading ?? this.isLoading,
-      errorMessage: errorMessage,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       isRecordingDaily: isRecordingDaily ?? this.isRecordingDaily,
     );
   }
@@ -53,7 +54,6 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
   final Ref _ref;
   final DashboardRepository _repo;
   StreamSubscription<Map<String, int>>? _trafficSubscription;
-  Timer? _refreshTimer;
   double _timeCounter = 0;
 
   InterfacesTrafficNotifier(this._ref, this._repo)
@@ -62,7 +62,7 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
   }
 
   Future<void> loadInterfaces() async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    state = state.copyWith(isLoading: true, clearError: true);
 
     try {
       final session = _ref.read(sessionControllerProvider).session;
@@ -82,6 +82,7 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
         interfaces: list,
         selectedInterface: defaultSelected,
         isLoading: false,
+        clearError: true,
       );
 
       if (defaultSelected != null) {
@@ -108,7 +109,6 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
 
   void _startMonitoring(String interfaceName) {
     _trafficSubscription?.cancel();
-    _refreshTimer?.cancel();
 
     final session = _ref.read(sessionControllerProvider).session;
     if (session == null) return;
@@ -116,7 +116,7 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
     // Use scheduler polling stream to prevent redundant queries and backoff on errors
     final stream = session.scheduler.registerPollingStream<Map<String, int>>(
       key: 'traffic_$interfaceName',
-      interval: const Duration(seconds: 2),
+      interval: const Duration(seconds: 5),
       fetcher: () => _repo.getTraffic(session.adapter, interfaceName),
     );
 
@@ -144,7 +144,13 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
           currentTxMbps: txMbps,
         );
       }
-    }, onError: (_) {});
+    }, onError: (Object error) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage: 'توقف تحديث الترافيك مؤقتًا: ${error.toString()}',
+        );
+      }
+    });
   }
 
   Future<void> saveSnapshotToDaily() async {
@@ -175,7 +181,6 @@ class InterfacesTrafficNotifier extends StateNotifier<InterfacesTrafficState> {
   @override
   void dispose() {
     _trafficSubscription?.cancel();
-    _refreshTimer?.cancel();
     super.dispose();
   }
 }

@@ -25,18 +25,16 @@ class _RoutersScreenState extends ConsumerState<RoutersScreen> {
         title: const Text('إدارة أجهزة الميكروتك'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.add_circle_outline_rounded),
+            tooltip: 'إضافة راوتر جديد',
+            onPressed: () => _showAddOrEditRouterDialog(context),
+          ),
+          IconButton(
             icon: const Icon(Icons.info_outline),
             tooltip: 'معلومات الاتصال',
             onPressed: () => _showInfoDialog(context),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddOrEditRouterDialog(context),
-        backgroundColor: AppColors.cyanAccent,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('إضافة راوتر',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
       ),
       body: routersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -45,36 +43,59 @@ class _RoutersScreenState extends ConsumerState<RoutersScreen> {
         data: (routers) {
           if (routers.isEmpty) {
             return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.router_outlined,
-                      size: 72,
-                      color: AppColors.textSecondary.withValues(alpha: 0.5)),
-                  const SizedBox(height: 16),
-                  const Text('لا توجد أجهزة راوتر مضافة حالياً',
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary)),
-                  const SizedBox(height: 8),
-                  const Text('اضغط على "إضافة راوتر" لربط جهاز MikroTik جديد',
-                      style: TextStyle(color: AppColors.textSecondary)),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: () => _showAddOrEditRouterDialog(context),
-                    icon: const Icon(Icons.add),
-                    label: const Text('إضافة راوتر الآن'),
-                  ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.router_outlined,
+                        size: 72,
+                        color: AppColors.textSecondary.withValues(alpha: 0.5)),
+                    const SizedBox(height: 16),
+                    Text('لا توجد أجهزة راوتر مضافة حالياً',
+                        style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.onSurface)),
+                    const SizedBox(height: 8),
+                    const Text('اضغط على "إضافة راوتر" لربط جهاز MikroTik جديد',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textSecondary)),
+                    const SizedBox(height: 24),
+                    ElevatedButton.icon(
+                      onPressed: () => _showAddOrEditRouterDialog(context),
+                      icon: const Icon(Icons.add),
+                      label: const Text('إضافة راوتر الآن'),
+                    ),
+                  ],
+                ),
               ),
             );
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: routers.length,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
+            itemCount: routers.length + 1,
             itemBuilder: (context, index) {
+              if (index == routers.length) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: () => _showAddOrEditRouterDialog(context),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text(
+                      'إضافة جهاز راوتر جديد',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                );
+              }
               final router = routers[index];
               final isActive =
                   routerState.activeRouter?.id == router.id || router.isActive;
@@ -99,11 +120,14 @@ class _RoutersScreenState extends ConsumerState<RoutersScreen> {
                         leading: CircleAvatar(
                           backgroundColor: isActive
                               ? AppColors.success
-                              : AppColors.navyPrimary.withValues(alpha: 0.1),
+                              : AppColors.primary.withValues(alpha: 0.14),
                           child: Icon(
                             isActive ? Icons.router : Icons.router_outlined,
-                            color:
-                                isActive ? Colors.white : AppColors.navyPrimary,
+                            color: isActive
+                                ? Colors.white
+                                : (Theme.of(context).brightness == Brightness.dark
+                                    ? AppColors.emeraldLight
+                                    : AppColors.primary),
                           ),
                         ),
                         title: Row(

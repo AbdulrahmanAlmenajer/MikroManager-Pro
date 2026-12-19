@@ -38,47 +38,22 @@ class _HotspotLoginPreviewScreenState extends State<HotspotLoginPreviewScreen> {
           ),
         ],
       ),
-      body: Row(
-        children: [
-          // Left/Center: The Live Responsive Frame
-          Expanded(
-            flex: 3,
-            child: Container(
-              color: Colors.black26,
-              alignment: Alignment.center,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Container(
-                  width: _previewWidth,
-                  height: 640,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
-                    borderRadius:
-                        BorderRadius.circular(_previewWidth < 600 ? 28 : 12),
-                    border: Border.all(color: Colors.white24, width: 4),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Colors.black45,
-                          blurRadius: 20,
-                          spreadRadius: 4),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius:
-                        BorderRadius.circular(_previewWidth < 600 ? 24 : 8),
-                    child: _buildCaptivePortalPage(),
-                  ),
-                ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 700;
+          final customizer = Container(
+            width: isWide ? 300 : double.infinity,
+            height: isWide ? double.infinity : 260,
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              border: Border(
+                right: isWide
+                    ? const BorderSide(color: Colors.white12)
+                    : BorderSide.none,
+                top: !isWide
+                    ? const BorderSide(color: Colors.white12)
+                    : BorderSide.none,
               ),
-            ),
-          ),
-
-          // Right: Customizer Sidebar
-          Container(
-            width: 300,
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E293B),
-              border: Border(right: BorderSide(color: Colors.white12)),
             ),
             padding: const EdgeInsets.all(16),
             child: ListView(
@@ -89,25 +64,27 @@ class _HotspotLoginPreviewScreenState extends State<HotspotLoginPreviewScreen> {
                     SizedBox(width: 8),
                     Text('تخصيص الصفحة',
                         style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16)),
                   ],
                 ),
                 const Divider(height: 20),
-                TextField(
+                TextFormField(
                   decoration: const InputDecoration(labelText: 'اسم الشبكة'),
-                  controller: TextEditingController(text: _networkName),
+                  initialValue: _networkName,
                   onChanged: (val) => setState(() => _networkName = val),
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                TextFormField(
                   decoration:
                       const InputDecoration(labelText: 'رقم هاتف الدعم الفني'),
-                  controller: TextEditingController(text: _supportPhone),
+                  initialValue: _supportPhone,
                   onChanged: (val) => setState(() => _supportPhone = val),
                 ),
                 const SizedBox(height: 16),
                 const Text('لون الهوية الرئيسي:',
-                    style: TextStyle(fontSize: 12)),
+                    style: TextStyle(fontSize: 12, color: Colors.white70)),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -131,8 +108,44 @@ class _HotspotLoginPreviewScreenState extends State<HotspotLoginPreviewScreen> {
                 ),
               ],
             ),
-          ),
-        ],
+          );
+          final previewFrame = Expanded(
+            flex: isWide ? 3 : 1,
+            child: Container(
+              color: Colors.black26,
+              alignment: Alignment.center,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+                child: Container(
+                  width: _previewWidth == double.infinity
+                      ? constraints.maxWidth
+                      : _previewWidth.clamp(240.0, constraints.maxWidth),
+                  height: 540,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    borderRadius:
+                        BorderRadius.circular(_previewWidth < 600 ? 28 : 12),
+                    border: Border.all(color: Colors.white24, width: 4),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Colors.black45,
+                          blurRadius: 20,
+                          spreadRadius: 4),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius:
+                        BorderRadius.circular(_previewWidth < 600 ? 24 : 8),
+                    child: _buildCaptivePortalPage(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          return isWide
+              ? Row(children: [previewFrame, customizer])
+              : Column(children: [previewFrame, customizer]);
+        },
       ),
     );
   }

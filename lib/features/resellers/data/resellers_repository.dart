@@ -22,7 +22,6 @@ class ResellersRepository {
 
   ResellersRepository(this._db);
 
-  /// Create a reseller record
   Future<int> addReseller({
     required int connectionId,
     required String name,
@@ -40,7 +39,6 @@ class ResellersRepository {
         );
   }
 
-  /// Get all resellers for connection
   Future<List<ResellersTableData>> getResellers(int connectionId) async {
     return await (_db.select(_db.resellersTable)
           ..where((t) => t.connectionId.equals(connectionId))
@@ -48,7 +46,6 @@ class ResellersRepository {
         .get();
   }
 
-  /// Watch resellers stream
   Stream<List<ResellersTableData>> watchResellers(int connectionId) {
     return (_db.select(_db.resellersTable)
           ..where((t) => t.connectionId.equals(connectionId))
@@ -56,7 +53,6 @@ class ResellersRepository {
         .watch();
   }
 
-  /// Record batch allocation to reseller
   Future<int> allocateVouchers({
     required int resellerId,
     required String batchId,
@@ -80,7 +76,6 @@ class ResellersRepository {
         );
   }
 
-  /// Record cash settlement
   Future<int> addSettlement({
     required int resellerId,
     required String currency,
@@ -92,54 +87,54 @@ class ResellersRepository {
             resellerId: resellerId,
             currency: currency.toUpperCase(),
             amountPaid: amountPaid,
-            notes: Value(notes),
+            notes: notes.isEmpty ? const Value.absent() : Value(notes),
             settledAt: Value(DateTime.now()),
           ),
         );
   }
 
-  /// Compute balances strictly separated by currency (NEVER SUM ACROSS CURRENCIES)
   Future<List<ResellerBalance>> getResellerBalances(int resellerId) async {
     final allocations = await (_db.select(_db.resellerAllocationsTable)
           ..where((t) => t.resellerId.equals(resellerId)))
         .get();
-
     final settlements = await (_db.select(_db.resellerSettlementsTable)
           ..where((t) => t.resellerId.equals(resellerId)))
         .get();
 
     final Map<String, double> allocatedMap = {};
-    for (final a in allocations) {
-      final curr = a.currency.toUpperCase();
-      allocatedMap[curr] = (allocatedMap[curr] ?? 0.0) + a.totalValue;
+    for (final allocation in allocations) {
+      final currency = allocation.currency.toUpperCase();
+      allocatedMap[currency] =
+          (allocatedMap[currency] ?? 0.0) + allocation.totalValue;
     }
 
     final Map<String, double> settledMap = {};
-    for (final s in settlements) {
-      final curr = s.currency.toUpperCase();
-      settledMap[curr] = (settledMap[curr] ?? 0.0) + s.amountPaid;
+    for (final settlement in settlements) {
+      final currency = settlement.currency.toUpperCase();
+      settledMap[currency] =
+          (settledMap[currency] ?? 0.0) + settlement.amountPaid;
     }
 
-    final allCurrencies = {...allocatedMap.keys, ...settledMap.keys};
-    return allCurrencies.map((curr) {
-      return ResellerBalance(
-        currency: curr,
-        totalAllocated: allocatedMap[curr] ?? 0.0,
-        totalSettled: settledMap[curr] ?? 0.0,
-      );
-    }).toList();
+    final currencies = {...allocatedMap.keys, ...settledMap.keys};
+    return currencies
+        .map((currency) => ResellerBalance(
+              currency: currency,
+              totalAllocated: allocatedMap[currency] ?? 0.0,
+              totalSettled: settledMap[currency] ?? 0.0,
+            ))
+        .toList();
   }
 
-  /// Watch allocations for a reseller
-  Stream<List<ResellerAllocationsTableData>> watchAllocations(int resellerId) {
+  Stream<List<ResellerAllocationsTableData>> watchAllocations(
+      int resellerId) {
     return (_db.select(_db.resellerAllocationsTable)
           ..where((t) => t.resellerId.equals(resellerId))
           ..orderBy([(t) => OrderingTerm.desc(t.allocatedAt)]))
         .watch();
   }
 
-  /// Watch settlements for a reseller
-  Stream<List<ResellerSettlementsTableData>> watchSettlements(int resellerId) {
+  Stream<List<ResellerSettlementsTableData>> watchSettlements(
+      int resellerId) {
     return (_db.select(_db.resellerSettlementsTable)
           ..where((t) => t.resellerId.equals(resellerId))
           ..orderBy([(t) => OrderingTerm.desc(t.settledAt)]))

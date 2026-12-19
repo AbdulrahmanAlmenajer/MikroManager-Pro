@@ -25,7 +25,7 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
 
   bool _obscurePassword = true;
   bool _useSsl = false;
-  bool _acceptSelfSigned = true;
+  bool _acceptSelfSigned = false;
   bool _useRest = false;
   bool _rememberMe = true;
   int? _selectedSavedRouterId;
@@ -41,9 +41,16 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
   }
 
   Future<void> _loadInitialRouterData() async {
-    final active = ref.read(routersControllerProvider).activeRouter;
+    RoutersTableData? active =
+        ref.read(routersControllerProvider).activeRouter;
+    if (active == null) {
+      final routers = await ref.read(routersStreamProvider.future);
+      if (!mounted) return;
+      active = routers.where((router) => router.isActive).firstOrNull ??
+          routers.firstOrNull;
+    }
     if (active != null) {
-      _populateFromRouter(active);
+      await _populateFromRouter(active);
     }
   }
 
@@ -98,7 +105,7 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
     final routersAsync = ref.watch(routersStreamProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -280,22 +287,24 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
               runSpacing: 8,
               children: routers.map((r) {
                 final isSelected = _selectedSavedRouterId == r.id;
+                final theme = Theme.of(context);
+                final isDark = theme.brightness == Brightness.dark;
                 return ChoiceChip(
                   avatar: Icon(
                     isSelected ? Icons.check_circle : Icons.router,
                     size: 16,
-                    color: isSelected ? Colors.white : AppColors.cyanAccent,
+                    color: isSelected ? Colors.white : AppColors.primary,
                   ),
                   label: Text('${r.name} (${r.ipAddress})'),
                   labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : AppColors.textPrimary,
+                    color: isSelected ? Colors.white : theme.colorScheme.onSurface,
                     fontWeight:
                         isSelected ? FontWeight.bold : FontWeight.normal,
                     fontSize: 12,
                   ),
                   selected: isSelected,
-                  selectedColor: AppColors.cyanAccent,
-                  backgroundColor: AppColors.surface,
+                  selectedColor: AppColors.primary,
+                  backgroundColor: isDark ? const Color(0xFF0F172A) : AppColors.surface,
                   onSelected: (selected) {
                     if (selected) {
                       _populateFromRouter(r);
@@ -518,16 +527,28 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
               children: [
                 Expanded(
                   child: ChoiceChip(
-                    avatar: const Icon(Icons.cable, size: 16),
+                    avatar: Icon(
+                      Icons.cable,
+                      size: 16,
+                      color: !_useRest
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
                     label: const Text('Socket API (8728)'),
                     labelStyle: TextStyle(
                       fontSize: 11,
                       fontWeight:
                           !_useRest ? FontWeight.bold : FontWeight.normal,
-                      color: !_useRest ? Colors.white : AppColors.textPrimary,
+                      color: !_useRest
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
                     ),
                     selected: !_useRest,
-                    selectedColor: AppColors.navyPrimary,
+                    selectedColor: AppColors.primary,
+                    backgroundColor: Theme.of(context).brightness ==
+                            Brightness.dark
+                        ? const Color(0xFF0F172A)
+                        : Colors.white,
                     onSelected: (selected) {
                       if (selected) {
                         setState(() {
@@ -541,16 +562,28 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: ChoiceChip(
-                    avatar: const Icon(Icons.http, size: 16),
+                    avatar: Icon(
+                      Icons.http,
+                      size: 16,
+                      color: _useRest
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
                     label: const Text('REST API (v7)'),
                     labelStyle: TextStyle(
                       fontSize: 11,
                       fontWeight:
                           _useRest ? FontWeight.bold : FontWeight.normal,
-                      color: _useRest ? Colors.white : AppColors.textPrimary,
+                      color: _useRest
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
                     ),
                     selected: _useRest,
-                    selectedColor: AppColors.navyPrimary,
+                    selectedColor: AppColors.primary,
+                    backgroundColor: Theme.of(context).brightness ==
+                            Brightness.dark
+                        ? const Color(0xFF0F172A)
+                        : Colors.white,
                     onSelected: (selected) {
                       if (selected) {
                         setState(() {
@@ -589,12 +622,12 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
                 title: const Text('قبول الشهادات ذاتية التوقيع (Self-Signed)',
                     style: TextStyle(fontSize: 12)),
                 subtitle: const Text(
-                  'تنبيه: قبول الشهادات غير الموثوقة قد يعرض الاتصال لاعتراض البيانات على الشبكة المحلية.',
+                  'عند الموافقة للمرة الأولى، يحفظ التطبيق بصمة الشهادة ويتحقق منها في الاتصالات التالية.',
                   style: TextStyle(fontSize: 10, color: AppColors.warning),
                 ),
                 value: _acceptSelfSigned,
                 onChanged: (val) =>
-                    setState(() => _acceptSelfSigned = val ?? true),
+                    setState(() => _acceptSelfSigned = val ?? false),
               ),
             ],
 
@@ -685,8 +718,14 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
                 label: const Text('فحص الاتصال فقط (Ping/Port)',
                     style: TextStyle(fontSize: 13)),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.navyPrimary,
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  foregroundColor: Theme.of(context).brightness == Brightness.dark
+                      ? AppColors.emeraldLight
+                      : AppColors.primary,
+                  side: BorderSide(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFCBD5E1),
+                  ),
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
@@ -714,6 +753,28 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
             ],
           ],
         ),
+        const SizedBox(height: 10),
+
+        // Interactive Demo Preview Button
+        TextButton.icon(
+          key: const ValueKey('demo-login-button'),
+          onPressed: sessionState.isConnecting ? null : _handleDemoLogin,
+          icon: const Icon(Icons.preview_rounded, size: 18),
+          label: const Text(
+            'معاينة تجريبية لجميع الواجهات (وضع Demo بدون راوتر)',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.addGreen,
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: AppColors.addGreen.withValues(alpha: 0.35),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -739,7 +800,9 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: AppColors.navyPrimary.withValues(alpha: 0.8),
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.emeraldLight
+                    : AppColors.primary.withValues(alpha: 0.85),
               ),
             ),
           ],
@@ -819,6 +882,20 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
         const SnackBar(
           content: Text('✅ تم الاتصال وتسجيل الدخول بالراوتر بنجاح!'),
           backgroundColor: AppColors.success,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleDemoLogin() async {
+    final success =
+        await ref.read(sessionControllerProvider.notifier).loginDemo();
+    if (success && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✨ تم تفعيل وضع المعاينة التجريبي (CCR2004 RouterOS v7)'),
+          backgroundColor: AppColors.addGreen,
           duration: Duration(seconds: 2),
         ),
       );

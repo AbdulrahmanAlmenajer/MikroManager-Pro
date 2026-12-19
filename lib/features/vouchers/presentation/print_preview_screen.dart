@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:typed_data';
+import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -25,6 +27,7 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
   int _cardsPerRow = 3;
   int _cardsPerPage = 12;
   bool _showQrCode = true;
+  bool _showPageNumbers = true;
   VoucherTemplatesTableData? _selectedTemplate;
   bool _initializedFromDraft = false;
   bool _isCommitting = false;
@@ -33,38 +36,82 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
   Uint8List? _cachedPdfBytes;
   String? _cachedPdfKey;
 
+  bool _extractPageNumbersFlag(VoucherTemplatesTableData? t) {
+    if (t?.configJson == null || t!.configJson!.isEmpty) return true;
+    try {
+      final map = jsonDecode(t.configJson!) as Map<String, dynamic>;
+      return map['enablePageNumber'] as bool? ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  void _applyTemplateSelection(VoucherTemplatesTableData t) {
+    _selectedTemplate = t;
+    _cardsPerRow = t.cardsPerRow.clamp(1, 8);
+    _cardsPerPage = t.cardsPerPage.clamp(1, 240);
+    _showQrCode = t.showQrCode;
+    _showPageNumbers = _extractPageNumbersFlag(t);
+    _cachedPdfBytes = null;
+  }
+
+  void _syncTemplateWithCurrentLayout() {
+    if (_selectedTemplate == null) return;
+    Map<String, dynamic> config = {};
+    if (_selectedTemplate!.configJson != null &&
+        _selectedTemplate!.configJson!.isNotEmpty) {
+      try {
+        config = Map<String, dynamic>.from(
+          jsonDecode(_selectedTemplate!.configJson!) as Map,
+        );
+      } catch (_) {}
+    }
+    config['enablePageNumber'] = _showPageNumbers;
+    _selectedTemplate = _selectedTemplate!.copyWith(
+      cardsPerRow: _cardsPerRow,
+      cardsPerPage: _cardsPerPage,
+      showQrCode: _showQrCode,
+      configJson: drift.Value(jsonEncode(config)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final voucherState = ref.watch(vouchersControllerProvider);
     final templatesAsync = ref.watch(voucherTemplatesStreamProvider);
     final vouchers = voucherState.currentVouchers;
 
-    // Inherit exact template snapshot & settings from Card Designer once
-    if (!_initializedFromDraft && voucherState.draftParams != null) {
-      final snap = voucherState.draftParams!.templateSnapshot;
+    // Inherit exact template snapshot & settings from Card Designer or saved batch once
+    if (!_initializedFromDraft) {
+      final snap =
+          voucherState.draftParams?.templateSnapshot ?? voucherState.previewTemplate;
       if (snap != null) {
-        _selectedTemplate = snap;
-        _cardsPerRow = snap.cardsPerRow;
-        _cardsPerPage = snap.cardsPerPage;
+        _applyTemplateSelection(snap);
+        _showQrCode =
+            voucherState.draftParams?.showQrCode ?? voucherState.previewShowQr;
+        _initializedFromDraft = true;
+      } else if (voucherState.draftParams != null) {
+        _showQrCode = voucherState.draftParams!.showQrCode;
+        _initializedFromDraft = true;
       }
-      _showQrCode = voucherState.draftParams!.showQrCode;
-      _initializedFromDraft = true;
     }
 
     templatesAsync.whenData((templates) {
       if (_selectedTemplate == null && templates.isNotEmpty) {
-        _selectedTemplate = templates.firstWhere(
+        final def = templates.firstWhere(
           (t) => t.isDefault,
           orElse: () => templates.first,
         );
+        _selectedTemplate = def;
+        _cardsPerRow = def.cardsPerRow.clamp(1, 8);
+        _cardsPerPage = def.cardsPerPage.clamp(1, 240);
+        _showPageNumbers = _extractPageNumbersFlag(def);
       }
     });
 
     final totalPages = vouchers.isEmpty
         ? 0
-        : (vouchers.length /
-                (_selectedTemplate?.cardsPerPage ?? _cardsPerPage).clamp(1, 100))
-            .ceil();
+        : (vouchers.length / _cardsPerPage.clamp(1, 240)).ceil();
 
     return PopScope(
       canPop: !voucherState.isDraft,
@@ -91,11 +138,19 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                   final activeRouter =
                       ref.read(routersControllerProvider).activeRouter;
                   final connectionId = activeRouter?.id ?? 1;
-                  final batchName = vouchers.first.profile;
+                  final first = vouchers.first.serialNumber;
+                  final last = vouchers.last.serialNumber;
+                  final batchName = (first != null && last != null)
+                      ? '${vouchers.first.profile}_${first}_$last'
+                      : vouchers.first.profile;
                   await ref.read(pdfArchiveRepositoryProvider).saveToArchive(
                         connectionId: connectionId,
                         batchId: batchName,
                         pdfBytes: bytes,
+                        templateId: (_selectedTemplate != null &&
+                                _selectedTemplate!.id > 0)
+                            ? _selectedTemplate!.id
+                            : null,
                       );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -138,9 +193,10 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                         style: TextStyle(color: AppColors.textSecondary)),
                     const SizedBox(height: 24),
                     ElevatedButton.icon(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back),
-                      label: const Text('العودة لتوليد الكروت'),
+                      onPressed: () =>
+                          context.pushReplacement('/vouchers/generate'),
+                      icon: const Icon(Icons.style_rounded),
+                      label: const Text('الانتقال لتوليد الكروت'),
                     ),
                   ],
                 ),
@@ -266,7 +322,7 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                   Expanded(
                     child: PdfPreview(
                       key: ValueKey(
-                          '${vouchers.length}_${_selectedLayout.name}_${_selectedTemplate?.id}_${_cardsPerRow}_${_cardsPerPage}_$_showQrCode'),
+                          '${vouchers.length}_${vouchers.first.username}_${vouchers.last.serialNumber}_${_selectedLayout.name}_${_selectedTemplate?.id}_${_selectedTemplate?.configJson?.hashCode}_${_cardsPerRow}_${_cardsPerPage}_${_showQrCode}_$_showPageNumbers'),
                       build: (format) => _buildPdfData(vouchers),
                       canChangeOrientation: false,
                       canChangePageFormat: false,
@@ -296,26 +352,47 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // CPU Protection Mode Bar (for large batches without overloading router)
+                      // CPU Protection Mode Bar (responsive Wrap prevents narrow-phone clipping)
                       if (!voucherState.isUploading)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.speed_rounded,
-                                  size: 16, color: AppColors.addGreen),
-                              const SizedBox(width: 6),
-                              const Text(
-                                'حماية معالج الراوتر:',
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: ChoiceChip(
-                                  label: const Text('قصوى 0-1% CPU',
-                                      style: TextStyle(fontSize: 11)),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.speed_rounded,
+                                        size: 16, color: AppColors.addGreen),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'حماية معالج الراوتر:',
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                  ],
+                                ),
+                                ChoiceChip(
+                                  label: Text(
+                                    'قصوى 0-1% CPU',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: voucherState.cpuSafetyMode ==
+                                              CpuSafetyMode.ultraLowCpu
+                                          ? Colors.white
+                                          : Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                    ),
+                                  ),
+                                  selectedColor: AppColors.addGreen,
+                                  checkmarkColor: Colors.white,
                                   selected: voucherState.cpuSafetyMode ==
                                       CpuSafetyMode.ultraLowCpu,
                                   onSelected: (_) => ref
@@ -324,12 +401,22 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                                           CpuSafetyMode.ultraLowCpu),
                                   visualDensity: VisualDensity.compact,
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: ChoiceChip(
-                                  label: const Text('سريع آمن',
-                                      style: TextStyle(fontSize: 11)),
+                                ChoiceChip(
+                                  label: Text(
+                                    'سريع آمن',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: voucherState.cpuSafetyMode ==
+                                              CpuSafetyMode.balanced
+                                          ? Colors.white
+                                          : Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                    ),
+                                  ),
+                                  selectedColor: AppColors.primary,
+                                  checkmarkColor: Colors.white,
                                   selected: voucherState.cpuSafetyMode ==
                                       CpuSafetyMode.balanced,
                                   onSelected: (_) => ref
@@ -337,8 +424,8 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                                       .setCpuSafetyMode(CpuSafetyMode.balanced),
                                   visualDensity: VisualDensity.compact,
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       if (voucherState.isUploading) ...[
@@ -508,7 +595,7 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
 
   Future<Uint8List> _buildPdfData(List<VoucherCardData> vouchers) async {
     final key =
-        '${vouchers.length}_${vouchers.first.username}_${_selectedLayout.name}_${_selectedTemplate?.id}_${_selectedTemplate?.configJson?.hashCode}_${_cardsPerRow}_${_cardsPerPage}_$_showQrCode';
+        '${vouchers.length}_${vouchers.first.username}_${vouchers.last.serialNumber}_${_selectedLayout.name}_${_selectedTemplate?.id}_${_selectedTemplate?.configJson?.hashCode}_${_cardsPerRow}_${_cardsPerPage}_${_showQrCode}_$_showPageNumbers';
     if (_cachedPdfBytes != null && _cachedPdfKey == key) {
       return _cachedPdfBytes!;
     }
@@ -518,23 +605,26 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
       case PrintLayoutType.a4Grid:
         result = await PdfGeneratorHelper.generateA4VouchersPdf(
           vouchers: vouchers,
-          cardsPerRow: _selectedTemplate?.cardsPerRow ?? _cardsPerRow,
-          cardsPerPage: _selectedTemplate?.cardsPerPage ?? _cardsPerPage,
+          cardsPerRow: _cardsPerRow,
+          cardsPerPage: _cardsPerPage,
           showQrCode: _showQrCode,
+          showPageNumbers: _showPageNumbers,
           template: _selectedTemplate,
         );
         break;
       case PrintLayoutType.thermal58:
-        result = await PdfGeneratorHelper.generateThermalReceiptPdf(
-          voucher: vouchers.first,
+        result = await PdfGeneratorHelper.generateThermalReceiptsPdf(
+          vouchers: vouchers,
           is80mm: false,
+          showQrCode: _showQrCode,
           template: _selectedTemplate,
         );
         break;
       case PrintLayoutType.thermal80:
-        result = await PdfGeneratorHelper.generateThermalReceiptPdf(
-          voucher: vouchers.first,
+        result = await PdfGeneratorHelper.generateThermalReceiptsPdf(
+          vouchers: vouchers,
           is80mm: true,
+          showQrCode: _showQrCode,
           template: _selectedTemplate,
         );
         break;
@@ -579,75 +669,80 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
-                        setDialogState(() {
-                          _selectedTemplate = val;
-                          _cardsPerRow = val.cardsPerRow;
-                          _cardsPerPage = val.cardsPerPage;
-                          _showQrCode = val.showQrCode;
-                        });
-                        setState(() {
-                          _selectedTemplate = val;
-                          _cardsPerRow = val.cardsPerRow;
-                          _cardsPerPage = val.cardsPerPage;
-                          _showQrCode = val.showQrCode;
-                          _cachedPdfBytes = null;
-                        });
+                        setDialogState(() => _applyTemplateSelection(val));
+                        setState(() => _applyTemplateSelection(val));
                       }
                     },
                   ),
                   const SizedBox(height: 12),
                 ],
-                DropdownButtonFormField<int>(
-                  decoration:
-                      const InputDecoration(labelText: 'عدد الكروت في كل صف'),
-                  value: _cardsPerRow,
-                  items: const [
-                    DropdownMenuItem(
-                        value: 2, child: Text('كرتان في الصف (2)')),
-                    DropdownMenuItem(
-                        value: 3, child: Text('3 كروت في الصف (مستحسن)')),
-                    DropdownMenuItem(
-                        value: 4, child: Text('4 كروت في الصف (4)')),
-                    DropdownMenuItem(
-                        value: 5, child: Text('5 كروت في الصف (مكثف)')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() => _cardsPerRow = val);
-                      setState(() {
-                        _cardsPerRow = val;
-                        _cachedPdfBytes = null;
-                      });
-                    }
-                  },
-                ),
+                Builder(builder: (context) {
+                  final rowChoices = <int>{2, 3, 4, 5, _cardsPerRow}.toList()
+                    ..sort();
+                  const rowLabels = <int, String>{
+                    2: 'كرتان في الصف (2)',
+                    3: '3 كروت في الصف (مستحسن)',
+                    4: '4 كروت في الصف (4)',
+                    5: '5 كروت في الصف (مكثف)',
+                  };
+                  return DropdownButtonFormField<int>(
+                    decoration:
+                        const InputDecoration(labelText: 'عدد الكروت في كل صف'),
+                    value: _cardsPerRow,
+                    items: rowChoices
+                        .map((v) => DropdownMenuItem(
+                              value: v,
+                              child: Text(rowLabels[v] ?? '$v كروت في الصف'),
+                            ))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setDialogState(() => _cardsPerRow = val);
+                        setState(() {
+                          _cardsPerRow = val;
+                          _syncTemplateWithCurrentLayout();
+                          _cachedPdfBytes = null;
+                        });
+                      }
+                    },
+                  );
+                }),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  decoration: const InputDecoration(
-                      labelText: 'إجمالي الكروت في الصفحة'),
-                  value: _cardsPerPage,
-                  items: const [
-                    DropdownMenuItem(value: 8, child: Text('8 كروت بالصفحة')),
-                    DropdownMenuItem(
-                        value: 12, child: Text('12 كرت بالصفحة (مستحسن)')),
-                    DropdownMenuItem(value: 18, child: Text('18 كرت بالصفحة')),
-                    DropdownMenuItem(
-                        value: 24, child: Text('24 كرت بالصفحة (موفر ورق)')),
-                    DropdownMenuItem(
-                        value: 40, child: Text('40 كرت بالصفحة (كميات كبيرة)')),
-                    DropdownMenuItem(
-                        value: 50, child: Text('50 كرت بالصفحة (طباعة 5000+)')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() => _cardsPerPage = val);
-                      setState(() {
-                        _cardsPerPage = val;
-                        _cachedPdfBytes = null;
-                      });
-                    }
-                  },
-                ),
+                Builder(builder: (context) {
+                  final pageChoices =
+                      <int>{8, 12, 18, 24, 40, 50, _cardsPerPage}.toList()
+                        ..sort();
+                  const pageLabels = <int, String>{
+                    8: '8 كروت بالصفحة',
+                    12: '12 كرت بالصفحة (مستحسن)',
+                    18: '18 كرت بالصفحة',
+                    24: '24 كرت بالصفحة (موفر ورق)',
+                    40: '40 كرت بالصفحة (كميات كبيرة)',
+                    50: '50 كرت بالصفحة (طباعة 5000+)',
+                  };
+                  return DropdownButtonFormField<int>(
+                    decoration: const InputDecoration(
+                        labelText: 'إجمالي الكروت في الصفحة'),
+                    value: _cardsPerPage,
+                    items: pageChoices
+                        .map((v) => DropdownMenuItem(
+                              value: v,
+                              child:
+                                  Text(pageLabels[v] ?? '$v كرت بالصفحة'),
+                            ))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setDialogState(() => _cardsPerPage = val);
+                        setState(() {
+                          _cardsPerPage = val;
+                          _syncTemplateWithCurrentLayout();
+                          _cachedPdfBytes = null;
+                        });
+                      }
+                    },
+                  );
+                }),
                 const SizedBox(height: 12),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -657,6 +752,20 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                     setDialogState(() => _showQrCode = val ?? true);
                     setState(() {
                       _showQrCode = val ?? true;
+                      _syncTemplateWithCurrentLayout();
+                      _cachedPdfBytes = null;
+                    });
+                  },
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('إظهار ترقيم الصفحات (صفحة X من Y)'),
+                  value: _showPageNumbers,
+                  onChanged: (val) {
+                    setDialogState(() => _showPageNumbers = val ?? true);
+                    setState(() {
+                      _showPageNumbers = val ?? true;
+                      _syncTemplateWithCurrentLayout();
                       _cachedPdfBytes = null;
                     });
                   },

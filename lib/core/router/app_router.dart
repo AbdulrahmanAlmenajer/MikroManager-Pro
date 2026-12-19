@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../constants/app_colors.dart';
+import '../session/router_session.dart';
 import '../session/session_controller.dart';
 import 'route_guard.dart';
 import '../../features/auth/presentation/router_login_screen.dart';
@@ -178,7 +179,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class MainShellNavigation extends StatelessWidget {
+class MainShellNavigation extends ConsumerWidget {
   final Widget child;
   const MainShellNavigation({super.key, required this.child});
 
@@ -192,8 +193,9 @@ class MainShellNavigation extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final selectedIndex = _calculateSelectedIndex(context);
+    final session = ref.watch(sessionControllerProvider).session;
 
     return Scaffold(
       body: child,
@@ -201,9 +203,24 @@ class MainShellNavigation extends StatelessWidget {
         backgroundColor: AppColors.addGreen,
         foregroundColor: Colors.white,
         shape: const CircleBorder(),
-        elevation: 4,
-        onPressed: () => context.push('/vouchers/generate?isUserManager=true'),
-        tooltip: 'تصميم وتوليد الكروت',
+        elevation: 5,
+        onPressed: () {
+          if (session != null && !session.canAddVouchers) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  RouterSession.deniedMessageFor(
+                      RouterActionPermission.addCards),
+                ),
+                backgroundColor: AppColors.danger,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+            return;
+          }
+          context.push('/vouchers/generate?isUserManager=true');
+        },
+        tooltip: 'إضافة وتجهيز الكروت',
         child: const Icon(Icons.add_rounded, size: 30),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
@@ -271,7 +288,7 @@ class MainShellNavigation extends StatelessWidget {
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = isSelected
-        ? AppColors.primary
+        ? (isDark ? AppColors.emeraldLight : AppColors.primary)
         : (isDark ? Colors.white60 : AppColors.textSecondary);
     return InkWell(
       onTap: () => context.go(route),

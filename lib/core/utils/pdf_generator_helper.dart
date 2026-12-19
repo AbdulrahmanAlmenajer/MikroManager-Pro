@@ -1,12 +1,12 @@
 // ignore_for_file: prefer_const_constructors
 import 'dart:convert';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../database/app_database.dart';
+import 'local_file_helper.dart';
 
 class VoucherCardData {
   final String username;
@@ -74,9 +74,10 @@ class PdfGeneratorHelper {
       _cachedRegularFont = pw.Font.ttf(regData);
     } catch (_) {
       try {
-        final f = File('assets/fonts/Cairo-Regular.ttf');
-        if (f.existsSync()) {
-          final b = f.readAsBytesSync();
+        final b = LocalFileHelper.readBytesSyncOrNull(
+          'assets/fonts/Cairo-Regular.ttf',
+        );
+        if (b != null) {
           _cachedRegularBytes = b;
           _cachedRegularFont = pw.Font.ttf(b.buffer.asByteData());
         }
@@ -89,9 +90,10 @@ class PdfGeneratorHelper {
       _cachedBoldFont = pw.Font.ttf(boldData);
     } catch (_) {
       try {
-        final f = File('assets/fonts/Cairo-Bold.ttf');
-        if (f.existsSync()) {
-          final b = f.readAsBytesSync();
+        final b = LocalFileHelper.readBytesSyncOrNull(
+          'assets/fonts/Cairo-Bold.ttf',
+        );
+        if (b != null) {
           _cachedBoldBytes = b;
           _cachedBoldFont = pw.Font.ttf(b.buffer.asByteData());
         }
@@ -109,6 +111,18 @@ class PdfGeneratorHelper {
       return pw.ThemeData.withFont(base: _cachedRegularFont!);
     }
     return pw.ThemeData();
+  }
+
+  static pw.TextDirection _textDirFor(String text) {
+    final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(text);
+    return hasArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+  }
+
+  static String _formatSerialDisplay(String serial, {bool withPrefix = false}) {
+    final trimmed = serial.trim();
+    if (!withPrefix) return trimmed;
+    if (trimmed.toUpperCase().startsWith('SN')) return trimmed;
+    return 'SN: $trimmed';
   }
 
   static PdfColor _resolveColor(dynamic colorValue, PdfColor fallback) {
@@ -204,7 +218,7 @@ class PdfGeneratorHelper {
     final pdf = pw.Document(theme: theme, compress: true);
 
     final effectiveCols = (template?.cardsPerRow ?? cardsPerRow).clamp(1, 8);
-    final effectivePerPage = (template?.cardsPerPage ?? cardsPerPage).clamp(1, 100);
+    final effectivePerPage = (template?.cardsPerPage ?? cardsPerPage).clamp(1, 240);
     final effectiveRows = (effectivePerPage / effectiveCols).ceil().clamp(1, 30);
 
     // Parse extended config from template.configJson once per document (not per card!)
@@ -245,21 +259,27 @@ class PdfGeneratorHelper {
       cachedBgImage = pw.MemoryImage(bgImageBytes);
     } else if (template?.logoPath != null && template!.logoPath!.isNotEmpty) {
       try {
-        final f = File(template.logoPath!);
-        if (f.existsSync()) {
-          cachedBgImage = pw.MemoryImage(f.readAsBytesSync());
+        final b = LocalFileHelper.readBytesSyncOrNull(template.logoPath!);
+        if (b != null) {
+          cachedBgImage = pw.MemoryImage(b);
         }
       } catch (_) {}
     }
 
     const pageMarginPts = 14.0;
     const headerReservePts = 18.0;
-    const footerReservePts = 16.0;
+    final double footerReservePts =
+        effectiveShowPageNum ? (pageNumSize * 2.2).clamp(20.0, 42.0) : 0.0;
+    final bool hasAnySerial = vouchers.any(
+      (v) => v.serialNumber != null && v.serialNumber!.trim().isNotEmpty,
+    );
+    final bool reserveHeader =
+        batchName != null || pageNote != null || hasAnySerial;
     final printableWidth = PdfPageFormat.a4.width - (pageMarginPts * 2);
     final printableHeight = PdfPageFormat.a4.height -
         (pageMarginPts * 2) -
-        ((batchName != null || pageNote != null) ? headerReservePts : 0) -
-        (effectiveShowPageNum ? footerReservePts : 0);
+        (reserveHeader ? headerReservePts : 0) -
+        footerReservePts;
 
     final spacingX = marginH * PdfPageFormat.mm * 0.6;
     final spacingY = marginV * PdfPageFormat.mm * 0.6;
@@ -283,11 +303,16 @@ class PdfGeneratorHelper {
             : vouchers.length,
       );
 
-      final startSerial = pageVouchers.first.serialNumber;
-      final endSerial = pageVouchers.last.serialNumber;
-      final serialRange = (startSerial != null && endSerial != null)
-          ? '$startSerial - $endSerial'
-          : null;
+      final pageSerials = pageVouchers
+          .map((v) => v.serialNumber?.trim())
+          .whereType<String>()
+          .where((s) => s.isNotEmpty)
+          .toList();
+      final String? serialRange = pageSerials.isEmpty
+          ? null
+          : (pageSerials.first == pageSerials.last
+              ? pageSerials.first
+              : '${pageSerials.first} - ${pageSerials.last}');
       final headerLeft = pageNote ?? batchName;
 
       // Fast fixed-dimension Row/Column matrix (3-5x faster than GridView in dart_pdf)
@@ -336,7 +361,10 @@ class PdfGeneratorHelper {
         }
       }
 
-      final pageLabel = pageNumFormat
+      final rawPageFormat = pageNumFormat.trim().isEmpty
+          ? 'صفحة {page} من {total}'
+          : pageNumFormat;
+      final pageLabel = rawPageFormat
           .replaceAll('{page}', '$currentPage')
           .replaceAll('{total}', '$totalPages');
 
@@ -366,6 +394,7 @@ class PdfGeneratorHelper {
                         if (headerLeft != null)
                           pw.Text(
                             headerLeft,
+                            textDirection: _textDirFor(headerLeft),
                             style: pw.TextStyle(
                               fontSize: 8,
                               fontWeight: pw.FontWeight.bold,
@@ -375,6 +404,7 @@ class PdfGeneratorHelper {
                         if (serialRange != null)
                           pw.Text(
                             'الأرقام: $serialRange',
+                            textDirection: pw.TextDirection.rtl,
                             style: const pw.TextStyle(
                               fontSize: 8,
                               color: PdfColors.grey600,
@@ -395,6 +425,7 @@ class PdfGeneratorHelper {
                     alignment: pw.Alignment.center,
                     child: pw.Text(
                       pageLabel,
+                      textDirection: _textDirFor(pageLabel),
                       style: pw.TextStyle(
                         fontSize: pageNumSize,
                         color: PdfColors.grey600,
@@ -427,9 +458,11 @@ class PdfGeneratorHelper {
       return _buildTabularCard(
         voucher,
         defaultNetworkName,
+        defaultShowQr,
         template,
         bgImage,
         tableRows,
+        cellHeight: cellHeight,
       );
     }
 
@@ -450,7 +483,7 @@ class PdfGeneratorHelper {
         ? template!.headerText!
         : (voucher.networkName ?? defaultNetworkName);
 
-    final showQr = defaultShowQr && (template?.showQrCode ?? true);
+    final showQr = defaultShowQr;
     final showBarcode = template?.showBarcode ?? false;
     final showProfile = template?.showProfile ?? true;
     final showPrice = template?.showPrice ?? true;
@@ -468,8 +501,11 @@ class PdfGeneratorHelper {
 
     final borderWidth = template?.borderWidth ?? 1.0;
     final borderRadius = template?.borderRadius ?? 6.0;
-    final fontSize = (template?.fontSize ?? 9.5).clamp(6.0, 14.0);
-    final titleFontSize = (template?.titleFontSize ?? 10.0).clamp(7.0, 15.0);
+    final scaleFactor = (cellHeight / 105.0).clamp(0.62, 1.0);
+    final fontSize = ((template?.fontSize ?? 9.5) * scaleFactor).clamp(5.5, 14.0);
+    final titleFontSize =
+        ((template?.titleFontSize ?? 10.0) * scaleFactor).clamp(6.0, 15.0);
+    final qrDim = (cellHeight * 0.30).clamp(16.0, 40.0);
 
     final qrData =
         'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
@@ -483,12 +519,15 @@ class PdfGeneratorHelper {
         border: pw.Border.all(color: borderColor, width: borderWidth),
         borderRadius: pw.BorderRadius.all(pw.Radius.circular(borderRadius)),
       ),
-      padding: const pw.EdgeInsets.all(5),
+      padding: pw.EdgeInsets.all((4.5 * scaleFactor).clamp(2.0, 5.0)),
       child: pw.Column(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Container(
-            padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 5),
+            padding: pw.EdgeInsets.symmetric(
+              vertical: (2.0 * scaleFactor).clamp(1.0, 2.5),
+              horizontal: 4,
+            ),
             decoration: pw.BoxDecoration(
               color: headerBgColor,
               borderRadius: pw.BorderRadius.all(
@@ -500,6 +539,7 @@ class PdfGeneratorHelper {
                 pw.Expanded(
                   child: pw.Text(
                     netName,
+                    textDirection: _textDirFor(netName),
                     style: pw.TextStyle(
                       color: PdfColors.white,
                       fontWeight: pw.FontWeight.bold,
@@ -508,15 +548,21 @@ class PdfGeneratorHelper {
                     maxLines: 1,
                   ),
                 ),
-                if (showProfile)
-                  pw.Text(
-                    voucher.profile,
-                    style: pw.TextStyle(
-                      color: PdfColors.teal100,
-                      fontWeight: pw.FontWeight.bold,
-                      fontSize: fontSize * 0.78,
+                if (showProfile) ...[
+                  pw.SizedBox(width: 4),
+                  pw.Flexible(
+                    child: pw.Text(
+                      voucher.profile,
+                      textDirection: _textDirFor(voucher.profile),
+                      style: pw.TextStyle(
+                        color: PdfColors.teal100,
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: fontSize * 0.76,
+                      ),
+                      maxLines: 1,
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -527,8 +573,8 @@ class PdfGeneratorHelper {
                 pw.BarcodeWidget(
                   barcode: pw.Barcode.qrCode(),
                   data: qrData,
-                  width: (cellHeight * 0.32).clamp(24.0, 42.0),
-                  height: (cellHeight * 0.32).clamp(24.0, 42.0),
+                  width: qrDim,
+                  height: qrDim,
                 ),
               if (showQr && (showPrice || showValidity)) pw.SizedBox(width: 6),
               pw.Column(
@@ -536,7 +582,8 @@ class PdfGeneratorHelper {
                 children: [
                   if (showPrice)
                     pw.Text(
-                      '${voucher.price.toStringAsFixed(0)} YER',
+                      '${voucher.price.toStringAsFixed(0)} ر.ي',
+                      textDirection: pw.TextDirection.rtl,
                       style: pw.TextStyle(
                         fontWeight: pw.FontWeight.bold,
                         fontSize: fontSize,
@@ -548,6 +595,7 @@ class PdfGeneratorHelper {
                       voucher.validity!.isNotEmpty)
                     pw.Text(
                       voucher.validity!,
+                      textDirection: _textDirFor(voucher.validity!),
                       style: pw.TextStyle(
                         fontSize: fontSize * 0.78,
                         color: PdfColors.grey700,
@@ -556,7 +604,8 @@ class PdfGeneratorHelper {
                   if (voucher.serialNumber != null &&
                       voucher.serialNumber!.isNotEmpty)
                     pw.Text(
-                      'SN: ${voucher.serialNumber}',
+                      _formatSerialDisplay(voucher.serialNumber!, withPrefix: true),
+                      textDirection: _textDirFor(voucher.serialNumber!),
                       style: pw.TextStyle(
                         fontSize: fontSize * 0.68,
                         color: PdfColors.grey600,
@@ -571,12 +620,15 @@ class PdfGeneratorHelper {
               barcode: pw.Barcode.code128(),
               data: voucher.username,
               width: (cellWidth * 0.7).clamp(50.0, 100.0),
-              height: 16,
+              height: 14,
               drawText: false,
             ),
           pw.Container(
             width: double.infinity,
-            padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+            padding: pw.EdgeInsets.symmetric(
+              vertical: (2.0 * scaleFactor).clamp(1.0, 2.5),
+              horizontal: 4,
+            ),
             decoration: pw.BoxDecoration(
               color: PdfColors.grey100,
               border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
@@ -586,7 +638,8 @@ class PdfGeneratorHelper {
               children: [
                 if (showUser)
                   pw.Text(
-                    'Code: ${voucher.username}',
+                    voucher.username,
+                    textDirection: _textDirFor(voucher.username),
                     style: pw.TextStyle(
                       color: textColor,
                       fontWeight: pw.FontWeight.bold,
@@ -598,8 +651,9 @@ class PdfGeneratorHelper {
                     voucher.password.isNotEmpty)
                   pw.Text(
                     'Pass: ${voucher.password}',
+                    textDirection: pw.TextDirection.ltr,
                     style: pw.TextStyle(
-                      fontSize: fontSize * 0.82,
+                      fontSize: fontSize * 0.80,
                       color: textColor,
                     ),
                   ),
@@ -615,22 +669,28 @@ class PdfGeneratorHelper {
   static pw.Widget _buildTabularCard(
     VoucherCardData voucher,
     String defaultNetworkName,
+    bool showQrCode,
     VoucherTemplatesTableData? template,
     pw.MemoryImage? bgImage,
-    List<dynamic> tableRows,
-  ) {
+    List<dynamic> tableRows, {
+    required double cellHeight,
+  }) {
     final bgColor =
         _resolveColor(template?.backgroundColorHex, PdfColors.white);
     final borderColor =
         _resolveColor(template?.borderColorHex, PdfColors.grey500);
     final borderWidth = template?.borderWidth ?? 1.0;
     final borderRadius = template?.borderRadius ?? 6.0;
-    final fontSize = (template?.fontSize ?? 8.5).clamp(6.0, 12.0);
+    final baseFontSize = (template?.fontSize ?? 8.5).clamp(6.0, 12.0);
     final netName = template?.headerText?.isNotEmpty == true
         ? template!.headerText!
         : (voucher.networkName ?? defaultNetworkName);
 
-    final visibleRows = <pw.Widget>[];
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year}/${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
+
+    final rowEntries = <MapEntry<String, String>>[];
     for (final raw in tableRows) {
       if (raw is! Map) continue;
       final isVisible = raw['isVisible'] as bool? ?? true;
@@ -647,46 +707,94 @@ class PdfGeneratorHelper {
           val = voucher.username;
           break;
         case 'password':
-          val = voucher.password.isEmpty ? '-' : voucher.password;
+          if (voucher.password.isEmpty || voucher.password == voucher.username) {
+            continue;
+          }
+          val = voucher.password;
           break;
         case 'profile':
           val = voucher.profile;
           break;
         case 'validity':
-          val = voucher.validity ?? '-';
+          if (voucher.validity == null || voucher.validity!.trim().isEmpty) {
+            continue;
+          }
+          val = voucher.validity!;
           break;
         case 'price':
-          val = '${voucher.price.toStringAsFixed(0)} YER';
+          val = '${voucher.price.toStringAsFixed(0)} ر.ي';
           break;
         case 'serialNumber':
-          val = voucher.serialNumber ?? '-';
+          if (voucher.serialNumber == null ||
+              voucher.serialNumber!.trim().isEmpty) {
+            continue;
+          }
+          val = voucher.serialNumber!;
+          break;
+        case 'printDate':
+          val = todayStr;
           break;
         default:
           val = raw['customValue']?.toString() ?? '';
+          if (val.isEmpty) continue;
       }
+      rowEntries.add(MapEntry(title, val));
+    }
 
-      visibleRows.add(
-        pw.Container(
-          padding: const pw.EdgeInsets.symmetric(vertical: 1.5, horizontal: 3),
-          decoration: const pw.BoxDecoration(
-            border: pw.Border(
-              bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.4),
-            ),
-          ),
-          child: pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text(title,
-                  style: pw.TextStyle(
-                      fontSize: fontSize * 0.85, color: PdfColors.grey700)),
-              pw.Text(val,
-                  style: pw.TextStyle(
-                      fontSize: fontSize, fontWeight: pw.FontWeight.bold)),
-            ],
+    final rowCount = rowEntries.length.clamp(1, 10);
+    final availableH = (cellHeight - 8.0).clamp(24.0, 400.0);
+    final maxPerRowH = availableH / rowCount;
+    final fontSize = baseFontSize.clamp(5.0, (maxPerRowH * 0.56).clamp(5.0, 12.0));
+    final vPad = (maxPerRowH * 0.08).clamp(0.4, 1.5);
+
+    final visibleRows = rowEntries.map((entry) {
+      final title = entry.key;
+      final val = entry.value;
+      return pw.Container(
+        padding: pw.EdgeInsets.symmetric(vertical: vPad, horizontal: 3),
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(
+            bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.4),
           ),
         ),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(
+              title,
+              textDirection: _textDirFor(title),
+              style: pw.TextStyle(
+                fontSize: fontSize * 0.8,
+                color: PdfColors.grey700,
+              ),
+            ),
+            pw.SizedBox(width: 4),
+            pw.Expanded(
+              child: pw.Text(
+                val,
+                textDirection: _textDirFor(val),
+                textAlign: pw.TextAlign.left,
+                maxLines: 1,
+                style: pw.TextStyle(
+                  fontSize: fontSize * 0.92,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
       );
-    }
+    }).toList();
+
+    final tableColumn = pw.Column(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: visibleRows,
+    );
+
+    final qrData =
+        'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
+    final qrSize = (cellHeight * 0.42).clamp(24.0, 44.0);
 
     return pw.Container(
       decoration: pw.BoxDecoration(
@@ -698,11 +806,21 @@ class PdfGeneratorHelper {
         borderRadius: pw.BorderRadius.all(pw.Radius.circular(borderRadius)),
       ),
       padding: const pw.EdgeInsets.all(4),
-      child: pw.Column(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: visibleRows,
-      ),
+      child: showQrCode
+          ? pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
+              children: [
+                pw.Expanded(child: tableColumn),
+                pw.SizedBox(width: 4),
+                pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: qrData,
+                  width: qrSize,
+                  height: qrSize,
+                ),
+              ],
+            )
+          : tableColumn,
     );
   }
 
@@ -723,6 +841,10 @@ class PdfGeneratorHelper {
     final borderWidth = template?.borderWidth ?? 1.0;
     final borderRadius = template?.borderRadius ?? 6.0;
 
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year}/${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
+
     final children = <pw.Widget>[];
 
     for (final entry in elements.entries) {
@@ -735,12 +857,18 @@ class PdfGeneratorHelper {
       if (!isVisible) continue;
 
       // Support both 0..100 percentage (`x`/`y`) and 0..1 normalized (`xPercent`/`yPercent`)
-      double xFrac = (el['xPercent'] as num?)?.toDouble() ??
-          (((el['x'] as num?)?.toDouble() ?? 50.0) / 100.0);
-      double yFrac = (el['yPercent'] as num?)?.toDouble() ??
-          (((el['y'] as num?)?.toDouble() ?? 50.0) / 100.0);
-      xFrac = xFrac.clamp(0.02, 0.92);
-      yFrac = yFrac.clamp(0.02, 0.90);
+      double xPct = (el['x'] as num?)?.toDouble() ??
+          (((el['xPercent'] as num?)?.toDouble() ?? 0.5) * 100.0);
+      double yPct = (el['y'] as num?)?.toDouble() ??
+          (((el['yPercent'] as num?)?.toDouble() ?? 0.5) * 100.0);
+      xPct = xPct.clamp(4.0, 96.0);
+      yPct = yPct.clamp(4.0, 96.0);
+
+      // In package:pdf, Alignment.y = +1 is TOP and -1 is BOTTOM.
+      final alignment = pw.Alignment(
+        (xPct / 50.0) - 1.0,
+        1.0 - (yPct / 50.0),
+      );
 
       final fontSize = (el['fontSize'] as num?)?.toDouble() ?? 10.0;
       final isBold =
@@ -754,13 +882,14 @@ class PdfGeneratorHelper {
 
       if (key == 'qrCode') {
         if (!defaultShowQr) continue;
-        final qrSize = (cellHeight * 0.34).clamp(22.0, 42.0);
+        final configuredSize = (el['size'] as num?)?.toDouble() ?? 36.0;
+        final maxAllowedQr = (cellHeight * 0.55).clamp(20.0, 52.0);
+        final qrSize = configuredSize.clamp(18.0, maxAllowedQr);
         final qrData =
             'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
         children.add(
-          pw.Positioned(
-            left: (xFrac * (cellWidth - qrSize)).clamp(2.0, cellWidth - qrSize - 2),
-            top: (yFrac * (cellHeight - qrSize)).clamp(2.0, cellHeight - qrSize - 2),
+          pw.Align(
+            alignment: alignment,
             child: pw.BarcodeWidget(
               barcode: pw.Barcode.qrCode(),
               data: qrData,
@@ -783,7 +912,7 @@ class PdfGeneratorHelper {
           text = voucher.profile;
           break;
         case 'price':
-          text = '${voucher.price.toStringAsFixed(0)} YER';
+          text = '${voucher.price.toStringAsFixed(0)} ر.ي';
           break;
         case 'validity':
           text = voucher.validity ?? '';
@@ -805,17 +934,24 @@ class PdfGeneratorHelper {
             text = voucher.serialNumber!;
           }
           break;
+        case 'printDate':
+          text = todayStr;
+          break;
       }
 
-      if (text.isEmpty) continue;
+      if (text.trim().isEmpty) continue;
 
+      final isAsciiOnly = text.codeUnits.every((c) => c < 128);
+      final cellScale = (cellHeight / 105.0).clamp(0.68, 1.0);
       pw.Widget textWidget = pw.Text(
         text,
+        textDirection: _textDirFor(text),
+        maxLines: 1,
         style: pw.TextStyle(
-          fontSize: (fontSize * 0.72).clamp(5.5, 18.0),
+          fontSize: (fontSize * 0.72 * cellScale).clamp(5.0, 16.0),
           fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
           fontStyle: isItalic ? pw.FontStyle.italic : pw.FontStyle.normal,
-          font: isMonospace ? pw.Font.courier() : null,
+          font: (isMonospace && isAsciiOnly) ? pw.Font.courier() : null,
           color: textColor,
         ),
       );
@@ -832,9 +968,8 @@ class PdfGeneratorHelper {
       }
 
       children.add(
-        pw.Positioned(
-          left: (xFrac * (cellWidth - 20)).clamp(2.0, cellWidth - 18),
-          top: (yFrac * (cellHeight - 14)).clamp(2.0, cellHeight - 12),
+        pw.Align(
+          alignment: alignment,
           child: textWidget,
         ),
       );
@@ -849,7 +984,11 @@ class PdfGeneratorHelper {
         border: pw.Border.all(color: borderColor, width: borderWidth),
         borderRadius: pw.BorderRadius.all(pw.Radius.circular(borderRadius)),
       ),
-      child: pw.Stack(children: children),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      child: pw.Stack(
+        fit: pw.StackFit.expand,
+        children: children,
+      ),
     );
   }
 
@@ -858,10 +997,76 @@ class PdfGeneratorHelper {
     required VoucherCardData voucher,
     String networkName = 'MikroManager Pro',
     bool is80mm = false,
+    bool showQrCode = true,
+    VoucherTemplatesTableData? template,
+  }) async {
+    return generateThermalReceiptsPdf(
+      vouchers: [voucher],
+      networkName: networkName,
+      is80mm: is80mm,
+      showQrCode: showQrCode,
+      template: template,
+    );
+  }
+
+  /// Generate Multi-Page Thermal Receipts PDF (58mm or 80mm format) for a batch
+  static Future<Uint8List> generateThermalReceiptsPdf({
+    required List<VoucherCardData> vouchers,
+    String networkName = 'MikroManager Pro',
+    bool is80mm = false,
+    bool showQrCode = true,
     VoucherTemplatesTableData? template,
   }) async {
     await ensureFontsLoaded();
-    final theme = _resolveTheme();
+
+    final regBytes = _cachedRegularBytes;
+    final boldBytes = _cachedBoldBytes;
+
+    if (regBytes != null && vouchers.length >= 24) {
+      try {
+        return await Isolate.run(() async {
+          final regularFont = pw.Font.ttf(ByteData.view(regBytes.buffer));
+          final boldFont = boldBytes != null
+              ? pw.Font.ttf(ByteData.view(boldBytes.buffer))
+              : null;
+          return await _buildThermalReceiptsPdfSync(
+            vouchers: vouchers,
+            networkName: networkName,
+            is80mm: is80mm,
+            showQrCode: showQrCode,
+            template: template,
+            regularFont: regularFont,
+            boldFont: boldFont,
+          );
+        });
+      } catch (_) {}
+    }
+
+    return await _buildThermalReceiptsPdfSync(
+      vouchers: vouchers,
+      networkName: networkName,
+      is80mm: is80mm,
+      showQrCode: showQrCode,
+      template: template,
+      regularFont: _cachedRegularFont,
+      boldFont: _cachedBoldFont,
+    );
+  }
+
+  static Future<Uint8List> _buildThermalReceiptsPdfSync({
+    required List<VoucherCardData> vouchers,
+    required String networkName,
+    required bool is80mm,
+    required bool showQrCode,
+    VoucherTemplatesTableData? template,
+    pw.Font? regularFont,
+    pw.Font? boldFont,
+  }) async {
+    final theme = (regularFont != null && boldFont != null)
+        ? pw.ThemeData.withFont(base: regularFont, bold: boldFont)
+        : (regularFont != null
+            ? pw.ThemeData.withFont(base: regularFont)
+            : pw.ThemeData());
     final pdf = pw.Document(theme: theme, compress: true);
     final width = is80mm ? 72.0 * PdfPageFormat.mm : 54.0 * PdfPageFormat.mm;
 
@@ -874,78 +1079,115 @@ class PdfGeneratorHelper {
             ? 'الدعم الفني: ${template!.contactPhone}'
             : 'شكراً لاستخدامكم شبكتنا!');
 
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat(width, 110 * PdfPageFormat.mm),
-        margin: const pw.EdgeInsets.all(5),
-        textDirection: pw.TextDirection.rtl,
-        build: (pw.Context context) {
-          final qrData =
-              'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
-            children: [
-              pw.Text(
-                headerText,
-                style: pw.TextStyle(
-                  fontWeight: pw.FontWeight.bold,
-                  fontSize: 12,
-                ),
-                textAlign: pw.TextAlign.center,
-              ),
-              pw.Divider(thickness: 0.5),
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text('Profile: ${voucher.profile}',
-                      style: const pw.TextStyle(fontSize: 9)),
-                  pw.Text('${voucher.price.toStringAsFixed(0)} YER',
-                      style: pw.TextStyle(
-                          fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                ],
-              ),
-              if (voucher.validity != null) ...[
-                pw.SizedBox(height: 2),
-                pw.Text('Validity: ${voucher.validity}',
-                    style: const pw.TextStyle(fontSize: 8)),
-              ],
-              if (voucher.serialNumber != null &&
-                  voucher.serialNumber!.isNotEmpty) ...[
-                pw.SizedBox(height: 2),
-                pw.Text('SN: ${voucher.serialNumber}',
-                    style: const pw.TextStyle(fontSize: 8)),
-              ],
-              pw.SizedBox(height: 6),
-              pw.BarcodeWidget(
-                barcode: pw.Barcode.qrCode(),
-                data: qrData,
-                width: 44,
-                height: 44,
-              ),
-              pw.SizedBox(height: 6),
-              pw.Text('Code / Voucher:',
-                  style: const pw.TextStyle(fontSize: 8)),
-              pw.Text(voucher.username,
+    for (final voucher in vouchers) {
+      final effectiveHeader = template?.headerText?.isNotEmpty == true
+          ? template!.headerText!
+          : (voucher.networkName?.isNotEmpty == true
+              ? voucher.networkName!
+              : headerText);
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat(width, 110 * PdfPageFormat.mm),
+          margin: const pw.EdgeInsets.all(5),
+          textDirection: pw.TextDirection.rtl,
+          build: (pw.Context context) {
+            final qrData =
+                'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
+              children: [
+                pw.Text(
+                  effectiveHeader,
+                  textDirection: _textDirFor(effectiveHeader),
                   style: pw.TextStyle(
-                      fontWeight: pw.FontWeight.bold, fontSize: 13)),
-              if (voucher.password != voucher.username &&
-                  voucher.password.isNotEmpty)
-                pw.Text('Pass: ${voucher.password}',
-                    style: const pw.TextStyle(fontSize: 9)),
-              pw.Divider(thickness: 0.5),
-              pw.Text(
-                footerText,
-                style: const pw.TextStyle(
-                  fontSize: 8,
-                  color: PdfColors.grey700,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                  textAlign: pw.TextAlign.center,
                 ),
-                textAlign: pw.TextAlign.center,
-              ),
-            ],
-          );
-        },
-      ),
-    );
+                pw.Divider(thickness: 0.5),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        'الباقة: ${voucher.profile}',
+                        textDirection: pw.TextDirection.rtl,
+                        style: const pw.TextStyle(fontSize: 8.5),
+                        maxLines: 1,
+                      ),
+                    ),
+                    pw.SizedBox(width: 4),
+                    pw.Text(
+                      '${voucher.price.toStringAsFixed(0)} ر.ي',
+                      textDirection: pw.TextDirection.rtl,
+                      style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+                if (voucher.validity != null &&
+                    voucher.validity!.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    'الصلاحية: ${voucher.validity}',
+                    textDirection: pw.TextDirection.rtl,
+                    style: const pw.TextStyle(fontSize: 8),
+                  ),
+                ],
+                if (voucher.serialNumber != null &&
+                    voucher.serialNumber!.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    'التسلسلي: ${voucher.serialNumber}',
+                    textDirection: pw.TextDirection.rtl,
+                    style: const pw.TextStyle(fontSize: 8),
+                  ),
+                ],
+                if (showQrCode) ...[
+                  pw.SizedBox(height: 6),
+                  pw.BarcodeWidget(
+                    barcode: pw.Barcode.qrCode(),
+                    data: qrData,
+                    width: 44,
+                    height: 44,
+                  ),
+                ],
+                pw.SizedBox(height: 6),
+                pw.Text('كود الدخول:', style: const pw.TextStyle(fontSize: 8)),
+                pw.Text(
+                  voucher.username,
+                  textDirection: _textDirFor(voucher.username),
+                  style: pw.TextStyle(
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                if (voucher.password != voucher.username &&
+                    voucher.password.isNotEmpty)
+                  pw.Text(
+                    'كلمة المرور: ${voucher.password}',
+                    textDirection: pw.TextDirection.rtl,
+                    style: const pw.TextStyle(fontSize: 9),
+                  ),
+                pw.Divider(thickness: 0.5),
+                pw.Text(
+                  footerText,
+                  textDirection: _textDirFor(footerText),
+                  style: const pw.TextStyle(
+                    fontSize: 8,
+                    color: PdfColors.grey700,
+                  ),
+                  textAlign: pw.TextAlign.center,
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    }
 
     return await pdf.save();
   }

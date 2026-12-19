@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import '../constants/api_constants.dart';
+import 'rest_ssl_config.dart';
 
 class RouterOsRestClient {
   final String host;
@@ -8,6 +9,9 @@ class RouterOsRestClient {
   final String username;
   final String password;
   final bool useSsl;
+  final bool acceptSelfSigned;
+  final String? pinnedSha256;
+  String? certificateSha256;
   late final Dio _dio;
 
   RouterOsRestClient({
@@ -16,6 +20,8 @@ class RouterOsRestClient {
     required this.username,
     required this.password,
     this.useSsl = false,
+    this.acceptSelfSigned = false,
+    this.pinnedSha256,
   }) {
     final scheme = useSsl ? 'https' : 'http';
     final baseUrl = '$scheme://$host:$port';
@@ -37,6 +43,13 @@ class RouterOsRestClient {
         },
         validateStatus: (status) => status != null && status < 500,
       ),
+    );
+    configureDioSsl(
+      dio: _dio,
+      useSsl: useSsl,
+      acceptSelfSigned: acceptSelfSigned,
+      pinnedSha256: pinnedSha256,
+      onCertificateObserved: (sha) => certificateSha256 = sha,
     );
   }
 

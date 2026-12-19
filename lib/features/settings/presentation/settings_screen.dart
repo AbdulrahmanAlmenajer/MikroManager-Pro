@@ -1,10 +1,11 @@
-// ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
-import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:blue_thermal_printer/blue_thermal_printer.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/theme_provider.dart';
-import '../../../core/security/secure_storage_service.dart';
 import '../../../core/services/app_exit_service.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -15,42 +16,16 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  final _botTokenCtrl = TextEditingController();
-  final _chatIdCtrl = TextEditingController();
-  bool _isSavingTelegram = false;
-  bool _isTestingTelegram = false;
-
-  String _paperSize = 'A4';
-  int _cardsPerPage = 12;
-  bool _showQrCode = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSettings();
-  }
-
-  Future<void> _loadSettings() async {
-    final token = await SecureStorageService.getTelegramBotToken();
-    final chatId = await SecureStorageService.getTelegramChatId();
-    if (token != null) _botTokenCtrl.text = token;
-    if (chatId != null) _chatIdCtrl.text = chatId;
-    setState(() {});
-  }
-
-  @override
-  void dispose() {
-    _botTokenCtrl.dispose();
-    _chatIdCtrl.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secondaryColor =
+        theme.textTheme.bodySmall?.color ?? AppColors.textSecondary;
+
     return Scaffold(
       appBar: AppBar(title: const Text('الإعدادات والتهيئة العامة')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [
           // Section 0: Appearance / Theme
           _buildSectionHeader('المظهر والسمة', Icons.palette_outlined),
@@ -60,9 +35,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('مظهر التطبيق (يدعم شاشات OLED الداكنة)',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  const Text(
+                    'مظهر التطبيق (يدعم شاشات OLED الداكنة)',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
@@ -98,8 +74,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Section 1: Printer Settings
-          _buildSectionHeader('إعدادات الطابعات', Icons.print),
+          // Section 1: Printer & Card Shortcuts
+          _buildSectionHeader('الطابعات وتخصيص الكروت', Icons.print_outlined),
           Card(
             child: Column(
               children: [
@@ -108,10 +84,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     backgroundColor: AppColors.cyanAccent,
                     child: Icon(Icons.bluetooth, color: Colors.white),
                   ),
-                  title:
-                      const Text('طابعة البلوتوث الحرارية (Thermal Printer)'),
-                  subtitle: const Text(
-                      'ربط الطابعات المحمولة 58mm / 80mm عبر Bluetooth'),
+                  title: const Text('الطابعة الحرارية (Bluetooth)'),
+                  subtitle: const Text('طابعات 58mm و 80mm الميدانية'),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => _showBluetoothPrintersDialog(context),
                 ),
@@ -122,142 +96,63 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: Icon(Icons.print_outlined, color: Colors.white),
                   ),
                   title: const Text('طابعات النظام والشبكة (A4)'),
-                  subtitle: const Text(
-                      'توجيه مباشر لطابعات Wi-Fi أو USB المتصلة بالنظام'),
+                  subtitle:
+                      const Text('توجيه مباشر لطابعات Wi-Fi أو USB بالنظام'),
                   trailing: const Icon(Icons.check, color: AppColors.success),
-                  onTap: () {},
+                  onTap: () => context.push('/print-preview'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppColors.addGreen,
+                    child: Icon(Icons.style_outlined, color: Colors.white),
+                  ),
+                  title: const Text('قوالب وتصميم الكروت'),
+                  subtitle: const Text(
+                      'إدارة القوالب، المقاسات، ورمز QR من المصمم الموحد'),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () =>
+                      context.push('/vouchers/generate?isUserManager=true'),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
 
-          // Section 2: Voucher Template Defaults
-          _buildSectionHeader(
-              'تخصيص قوالب الكروت', Icons.confirmation_number_outlined),
+          // Section 2: Integrations & Network Security
+          _buildSectionHeader('التكامل والتنبيهات', Icons.hub_outlined),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  DropdownButtonFormField<String>(
-                    decoration: const InputDecoration(
-                        labelText: 'المقاس الافتراضي للطباعة'),
-                    value: _paperSize,
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'A4', child: Text('ورق A4 (شبكة كروت)')),
-                      DropdownMenuItem(
-                          value: '58mm',
-                          child: Text('طابعة حرارية 58mm (ميدانية)')),
-                      DropdownMenuItem(
-                          value: '80mm',
-                          child: Text('طابعة حرارية 80mm (نقطة بيع)')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => _paperSize = val);
-                    },
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFF0284C7),
+                    child: Icon(Icons.send_rounded, color: Colors.white),
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    decoration: const InputDecoration(
-                        labelText: 'عدد الكروت الافتراضي بالصفحة (A4)'),
-                    value: _cardsPerPage,
-                    items: const [
-                      DropdownMenuItem(value: 8, child: Text('8 كروت')),
-                      DropdownMenuItem(
-                          value: 12, child: Text('12 كرت (موصى به)')),
-                      DropdownMenuItem(value: 15, child: Text('15 كرت')),
-                      DropdownMenuItem(value: 18, child: Text('18 كرت')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => _cardsPerPage = val);
-                    },
+                  title: const Text('بوت تيليجرام والتنبيهات'),
+                  subtitle: const Text(
+                      'إعداد رمز البوت، ساعات الهدوء، ومراقب DHCP الدخيل'),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => context.push('/telegram'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFF6366F1),
+                    child: Icon(Icons.vpn_lock_rounded, color: Colors.white),
                   ),
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('تضمين رمز QR لتسجيل الدخول السريع'),
-                    subtitle: const Text(
-                        'مسح الكاميرا لتسجيل الدخول التلقائي بدون كتابة'),
-                    value: _showQrCode,
-                    onChanged: (val) => setState(() => _showQrCode = val),
-                  ),
-                ],
-              ),
+                  title: const Text('مساعد WireGuard VPN'),
+                  subtitle: const Text(
+                      'إعداد الاتصال الآمن البعيد لراوترات RouterOS v7'),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => context.push('/wireguard'),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
 
-          // Section 3: Telegram Bot Integration
-          _buildSectionHeader('ربط بوت تيليجرام (Telegram Bot)', Icons.send),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'يتيح ربط البوت إرسال تقارير المبيعات اليومية وتنبيهات انقطاع الراوتر أو امتلاء المعالج مباشرة إلى هاتفك.',
-                    style:
-                        TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _botTokenCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Bot Token (من BotFather)',
-                      prefixIcon: Icon(Icons.key),
-                      hintText: '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _chatIdCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Chat ID (معرف المحادثة أو القناة)',
-                      prefixIcon: Icon(Icons.chat_bubble_outline),
-                      hintText: 'مثال: 987654321 أو @my_channel',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed:
-                              _isTestingTelegram ? null : _testTelegramAlert,
-                          icon: _isTestingTelegram
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.notifications_active_outlined),
-                          label: const Text('إرسال تنبيه تجريبي'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.cyanAccent),
-                          onPressed:
-                              _isSavingTelegram ? null : _saveTelegramSettings,
-                          icon: const Icon(Icons.save),
-                          label: const Text('حفظ الإعدادات'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Section 4: About App
+          // Section 3: About App
           _buildSectionHeader('عن التطبيق', Icons.info_outline),
           Card(
             child: Padding(
@@ -275,18 +170,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 18,
-                      color: Theme.of(context).colorScheme.onSurface,
+                      color: theme.colorScheme.onSurface,
                     ),
                   ),
-                  const Text('الإصدار 1.0.0 (Build 1) | معمارية Clean + Drift',
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary)),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'تطبيق متكامل لإدارة وطباعة كروت الميكروتك (Hotspot & User Manager) عبر بروتوكول بورت API و REST مع دعم RTL والطباعة الحرارية الميدانية.',
+                  Text(
+                    'الإصدار 5.0.2 | معمارية Clean + Drift',
+                    style: TextStyle(fontSize: 12, color: secondaryColor),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'تطبيق متكامل لإدارة وتقارير اليوزر منجر والهوتسبوت وطباعة الكروت عبر RouterOS API و REST.',
                     textAlign: TextAlign.center,
-                    style:
-                        TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12, color: secondaryColor),
                   ),
                 ],
               ),
@@ -294,7 +189,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Section 5: App Exit
+          // Section 4: App Exit
           _buildSectionHeader('جلسة التطبيق', Icons.power_settings_new_rounded),
           Card(
             shape: RoundedRectangleBorder(
@@ -325,7 +220,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onTap: () => AppExitService.confirmAndExit(context, ref),
             ),
           ),
-          const SizedBox(height: 24),
         ],
       ),
     );
@@ -334,8 +228,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _buildSectionHeader(String title, IconData icon) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final headerColor =
-        isDark ? AppColors.cyanAccent : AppColors.primary;
+    final headerColor = isDark ? AppColors.emeraldLight : AppColors.primary;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8, right: 4),
       child: Row(
@@ -355,94 +248,113 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  void _showBluetoothPrintersDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('طابعات البلوتوث الحرارية'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bluetooth_searching,
-                size: 48, color: AppColors.cyanAccent),
-            SizedBox(height: 12),
-            Text(
-                'تأكد من اقتران طابعة البلوتوث الميدانية (58mm/80mm) بجهازك أولاً من إعدادات البلوتوث في النظام.'),
-            SizedBox(height: 8),
-            Text(
-                'يدعم التطبيق طابعات MPT-II, POS-58, Xprinter وجميع طابعات ESC/POS المتوافقة.',
-                style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+  Future<void> _showBluetoothPrintersDialog(BuildContext context) async {
+    if (!mounted) return;
+
+    if (kIsWeb) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('طابعات البلوتوث الحرارية'),
+          content: const Text(
+            'الاقتران المباشر عبر Bluetooth Classic مدعوم على تطبيق الهاتف (Android/iOS). في المتصفح يمكنك استخدام طباعة النظام والشبكة (PDF / A4 / Thermal USB).',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('حسناً'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _saveTelegramSettings() async {
-    setState(() => _isSavingTelegram = true);
-    await SecureStorageService.saveTelegramBotToken(_botTokenCtrl.text.trim());
-    await SecureStorageService.saveTelegramChatId(_chatIdCtrl.text.trim());
-    setState(() => _isSavingTelegram = false);
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('✅ تم حفظ إعدادات تيليجرام بأمان مشفرة!'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    }
-  }
-
-  Future<void> _testTelegramAlert() async {
-    final token = _botTokenCtrl.text.trim();
-    final chatId = _chatIdCtrl.text.trim();
-
-    if (token.isEmpty || chatId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى إدخال Bot Token و Chat ID أولاً')),
       );
       return;
     }
 
-    setState(() => _isTestingTelegram = true);
+    final scanStatus = await Permission.bluetoothScan.request();
+    final connectStatus = await Permission.bluetoothConnect.request();
+    if (!mounted) return;
 
-    try {
-      final dio = Dio();
-      final url = 'https://api.telegram.org/bot$token/sendMessage';
-      final res = await dio.post(url, data: {
-        'chat_id': chatId,
-        'text':
-            '🔔 تجربة الاتصال من MikroManager Pro:\nتم ربط بوت تيليجرام بنجاح! ستصلك هنا تقارير المبيعات وتنبيهات الشبكة.',
-      });
-
-      if (res.statusCode == 200) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('✅ تم إرسال رسالة التنبيه بنجاح إلى تيليجرام!'),
-              backgroundColor: AppColors.success,
-            ),
-          );
-        }
-      } else {
-        throw Exception('رمز الاستجابة: ${res.statusCode}');
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ فشل إرسال التنبيه: $e'),
-            backgroundColor: AppColors.danger,
+    if (!scanStatus.isGranted || !connectStatus.isGranted) {
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('صلاحيات الطابعة غير مكتملة'),
+          content: const Text(
+            'يجب السماح للتطبيق بالبحث عن أجهزة البلوتوث والاتصال بها حتى تظهر الطابعة الحرارية.',
           ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isTestingTelegram = false);
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await openAppSettings();
+              },
+              child: const Text('فتح إعدادات التطبيق'),
+            ),
+          ],
+        ),
+      );
+      return;
     }
+
+    List<BluetoothDevice> devices = const [];
+    String? discoveryError;
+    try {
+      devices = await BlueThermalPrinter.instance.getBondedDevices();
+    } on Object catch (error) {
+      discoveryError = error.toString();
+    }
+    if (!mounted) return;
+
+    if (!context.mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('طابعات البلوتوث الحرارية'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.bluetooth_searching,
+                  size: 48, color: AppColors.cyanAccent),
+              const SizedBox(height: 12),
+              if (discoveryError != null)
+                Text(
+                  'تعذر فحص الطابعات: $discoveryError',
+                  style: const TextStyle(color: AppColors.danger),
+                )
+              else if (devices.isEmpty)
+                const Text(
+                  'لا توجد طابعة مقترنة حاليًا. اقترن الطابعة من إعدادات Bluetooth في النظام ثم أعد المحاولة.',
+                  textAlign: TextAlign.center,
+                )
+              else
+                ...devices.map(
+                  (device) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.print, color: AppColors.cyanAccent),
+                    title: Text(device.name ?? 'طابعة بلا اسم'),
+                    subtitle: Text(device.address ?? ''),
+                    trailing: const Icon(Icons.check_circle_outline,
+                        color: AppColors.success),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
   }
 }

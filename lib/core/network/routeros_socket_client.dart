@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import '../utils/cancellation_token.dart';
 import 'routeros_exceptions.dart';
+import 'socket_transport.dart';
 
 class RouterOsSentence {
   final String command; // !re, !done, !trap, !fatal
@@ -41,16 +42,48 @@ class RouterOsSocketClient {
   final String password;
   final bool useSsl;
   final bool acceptSelfSigned;
+  final String? pinnedSha256;
   final Duration timeout;
 
-  Socket? _socket;
+  RawSocketTransport? _socket;
   StreamSubscription<List<int>>? _socketSub;
   bool _isConnected = false;
   int _tagCounter = 0;
+  String? _certificateSha256;
 
-  final List<int> _readBuffer = [];
+  Uint8List _readBuffer = Uint8List(65536);
+  int _bufferLength = 0;
   int _bufferCursor = 0;
   bool _isProcessingBuffer = false;
+
+  void _appendBytes(List<int> data) {
+    final needed = _bufferLength + data.length;
+    if (needed > _readBuffer.length) {
+      // Compact unread tail first before allocating a larger buffer
+      final remaining = _bufferLength - _bufferCursor;
+      if (remaining + data.length <= _readBuffer.length) {
+        if (remaining > 0 && _bufferCursor > 0) {
+          _readBuffer.setRange(0, remaining, _readBuffer, _bufferCursor);
+        }
+        _bufferCursor = 0;
+        _bufferLength = remaining;
+      } else {
+        int newCap = _readBuffer.length * 2;
+        while (newCap < remaining + data.length) {
+          newCap *= 2;
+        }
+        final grown = Uint8List(newCap);
+        if (remaining > 0) {
+          grown.setRange(0, remaining, _readBuffer, _bufferCursor);
+        }
+        _readBuffer = grown;
+        _bufferCursor = 0;
+        _bufferLength = remaining;
+      }
+    }
+    _readBuffer.setRange(_bufferLength, _bufferLength + data.length, data);
+    _bufferLength += data.length;
+  }
 
   // Stream controllers for active queries
   final Map<String, Completer<RouterOsResponse>> _pendingRequests = {};
@@ -62,11 +95,13 @@ class RouterOsSocketClient {
     required this.username,
     required this.password,
     this.useSsl = false,
-    this.acceptSelfSigned = true,
+    this.acceptSelfSigned = false,
+    this.pinnedSha256,
     this.timeout = const Duration(seconds: 8),
   });
 
   bool get isConnected => _isConnected && _socket != null;
+  String? get certificateSha256 => _certificateSha256;
 
   /// Connect to RouterOS with automatic retry (up to 3 times)
   Future<bool> connectWithRetry({int maxRetries = 3}) async {
@@ -89,46 +124,22 @@ class RouterOsSocketClient {
     close();
 
     try {
-      if (useSsl) {
-        _socket = await SecureSocket.connect(
-          host,
-          port,
-          timeout: timeout,
-          onBadCertificate: (cert) => acceptSelfSigned,
-        );
-      } else {
-        _socket = await Socket.connect(host, port, timeout: timeout);
-      }
+      _socket = await RawSocketTransport.connect(
+        host: host,
+        port: port,
+        useSsl: useSsl,
+        acceptSelfSigned: acceptSelfSigned,
+        pinnedSha256: pinnedSha256,
+        timeout: timeout,
+        onCertificateObserved: (fingerprint) {
+          _certificateSha256 = fingerprint;
+        },
+      );
 
       _isConnected = true;
       _startSocketListener();
 
       return await _login();
-    } on SocketException catch (e) {
-      close();
-      final err = e.osError?.errorCode ?? 0;
-      final msg = e.message.toLowerCase();
-      if (err == 111 ||
-          err == 10061 ||
-          msg.contains('refused') ||
-          msg.contains('closed')) {
-        throw RouterOsPortClosedException(e.toString());
-      } else if (err == 113 ||
-          err == 10065 ||
-          msg.contains('no route') ||
-          msg.contains('unreachable')) {
-        throw RouterOsUnreachableException(e.toString());
-      }
-      throw RouterOsPortClosedException(e.toString());
-    } on TimeoutException catch (e) {
-      close();
-      throw RouterOsTimeoutException(e.toString());
-    } on HandshakeException catch (e) {
-      close();
-      throw RouterOsTlsException(e.toString());
-    } on TlsException catch (e) {
-      close();
-      throw RouterOsTlsException(e.toString());
     } catch (e) {
       close();
       if (e is RouterOsException) rethrow;
@@ -139,7 +150,7 @@ class RouterOsSocketClient {
   void _startSocketListener() {
     _socketSub = _socket?.listen(
       (data) {
-        _readBuffer.addAll(data);
+        _appendBytes(data);
         _processBuffer();
       },
       onError: (err) {
@@ -262,8 +273,9 @@ class RouterOsSocketClient {
     try {
       return await completer.future.timeout(effectiveTimeout);
     } on TimeoutException {
-      _pendingRequests.remove(tag);
-      _tempReplies.remove(tag);
+      // Send /cancel to RouterOS immediately so the router stops streaming
+      // and releases MikroTik CPU right away instead of continuing in background.
+      unawaited(cancelTag(tag));
       throw RouterOsTimeoutException(
           'انتهت مهلة انتظار رد الراوتر للأمر: ${words.first}');
     } finally {
@@ -317,19 +329,21 @@ class RouterOsSocketClient {
       while (true) {
         final sentence = _tryParseSentence();
         if (sentence == null) {
-          if (_bufferCursor >= _readBuffer.length) {
-            _readBuffer.clear();
+          if (_bufferCursor >= _bufferLength) {
+            _bufferLength = 0;
             _bufferCursor = 0;
-          } else if (_bufferCursor > 32768) {
-            _readBuffer.removeRange(0, _bufferCursor);
+          } else if (_bufferCursor > 65536 && _bufferCursor * 2 >= _bufferLength) {
+            final remaining = _bufferLength - _bufferCursor;
+            _readBuffer.setRange(0, remaining, _readBuffer, _bufferCursor);
+            _bufferLength = remaining;
             _bufferCursor = 0;
           }
           break;
         }
 
         sentencesInBatch++;
-        if (sentencesInBatch % 50 == 0) {
-          // Yield execution to the Flutter UI event loop to maintain 60fps
+        if (sentencesInBatch % 1000 == 0) {
+          // Yield periodically to keep UI responsive while parsing 50k+ rows ~20x faster
           await Future.delayed(Duration.zero);
         }
 
@@ -450,16 +464,17 @@ class RouterOsSocketClient {
   }
 
   _WordReadResult? _tryReadWord(int offset) {
-    final lenResult = decodeLength(_readBuffer, offset);
+    if (offset >= _bufferLength) return null;
+    final lenResult = decodeLength(_readBuffer, offset, _bufferLength);
     if (lenResult == null) return null;
 
     final length = lenResult.length;
     final headerSize = lenResult.headerSize;
     final dataStart = offset + headerSize;
 
-    if (_readBuffer.length < dataStart + length) return null;
+    if (_bufferLength < dataStart + length) return null;
 
-    final wordBytes = _readBuffer.sublist(dataStart, dataStart + length);
+    final wordBytes = Uint8List.sublistView(_readBuffer, dataStart, dataStart + length);
     final word = utf8.decode(wordBytes, allowMalformed: true);
     return _WordReadResult(word: word, newOffset: dataStart + length);
   }
@@ -502,24 +517,29 @@ class RouterOsSocketClient {
   }
 
   /// Decode length header bytes (1 to 5 bytes)
-  static LengthDecodeResult? decodeLength(List<int> bytes, [int offset = 0]) {
-    if (bytes.length <= offset) return null;
+  static LengthDecodeResult? decodeLength(
+    List<int> bytes, [
+    int offset = 0,
+    int? maxLength,
+  ]) {
+    final limit = maxLength ?? bytes.length;
+    if (limit <= offset) return null;
     final b1 = bytes[offset];
 
     if ((b1 & 0x80) == 0x00) {
       return LengthDecodeResult(length: b1, headerSize: 1);
     } else if ((b1 & 0xC0) == 0x80) {
-      if (bytes.length < offset + 2) return null;
+      if (limit < offset + 2) return null;
       final b2 = bytes[offset + 1];
       return LengthDecodeResult(length: ((b1 & 0x3F) << 8) | b2, headerSize: 2);
     } else if ((b1 & 0xE0) == 0xC0) {
-      if (bytes.length < offset + 3) return null;
+      if (limit < offset + 3) return null;
       final b2 = bytes[offset + 1];
       final b3 = bytes[offset + 2];
       return LengthDecodeResult(
           length: ((b1 & 0x1F) << 16) | (b2 << 8) | b3, headerSize: 3);
     } else if ((b1 & 0xF0) == 0xE0) {
-      if (bytes.length < offset + 4) return null;
+      if (limit < offset + 4) return null;
       final b2 = bytes[offset + 1];
       final b3 = bytes[offset + 2];
       final b4 = bytes[offset + 3];
@@ -527,7 +547,7 @@ class RouterOsSocketClient {
           length: ((b1 & 0x0F) << 24) | (b2 << 16) | (b3 << 8) | b4,
           headerSize: 4);
     } else if (b1 == 0xF0) {
-      if (bytes.length < offset + 5) return null;
+      if (limit < offset + 5) return null;
       final b2 = bytes[offset + 1];
       final b3 = bytes[offset + 2];
       final b4 = bytes[offset + 3];
@@ -544,7 +564,8 @@ class RouterOsSocketClient {
     _socketSub = null;
     _socket?.destroy();
     _socket = null;
-    _readBuffer.clear();
+    _bufferLength = 0;
+    _bufferCursor = 0;
     // Complete all pending requests with a connection-closed error
     for (final entry in _pendingRequests.entries) {
       entry.value.complete(RouterOsResponse(

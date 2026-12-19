@@ -14,7 +14,7 @@ class InterfacesTrafficScreen extends ConsumerWidget {
     final notifier = ref.read(interfacesTrafficProvider.notifier);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('مراقبة الواجهات والترافيك'),
         actions: [
@@ -37,6 +37,39 @@ class InterfacesTrafficScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (state.errorMessage != null) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppColors.danger.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.error_outline,
+                                    size: 18, color: AppColors.danger),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    state.errorMessage!,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.danger,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         // Live Monitor Card
                         _buildLiveTrafficCard(context, ref, state, notifier),
                         const SizedBox(height: 16),
@@ -89,8 +122,10 @@ class InterfacesTrafficScreen extends ConsumerWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style:
-                  const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
@@ -174,10 +209,23 @@ class InterfacesTrafficScreen extends ConsumerWidget {
                       child: ChoiceChip(
                         label: Text(iface.name),
                         selected: isSelected,
-                        selectedColor: AppColors.cyanAccent,
+                        selectedColor: AppColors.primary,
+                        backgroundColor: Theme.of(context).brightness ==
+                                Brightness.dark
+                            ? const Color(0xFF0F172A)
+                            : Colors.white,
+                        checkmarkColor: Colors.white,
+                        side: BorderSide(
+                          color: isSelected
+                              ? AppColors.primary
+                              : (Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0xFF334155)
+                                  : AppColors.border),
+                        ),
                         labelStyle: TextStyle(
-                          color:
-                              isSelected ? Colors.white : AppColors.textPrimary,
+                          color: isSelected
+                              ? Colors.white
+                              : Theme.of(context).colorScheme.onSurface,
                           fontWeight:
                               isSelected ? FontWeight.bold : FontWeight.normal,
                           fontSize: 12,
@@ -387,10 +435,13 @@ class InterfacesTrafficScreen extends ConsumerWidget {
             const SizedBox(height: 2),
             Text(
               'الإجمالي: RX ${_formatBytes(iface.rxBytes)} / TX ${_formatBytes(iface.txBytes)}',
-              style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyPrimary),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.emeraldLight
+                    : AppColors.primary,
+              ),
             ),
           ],
         ),

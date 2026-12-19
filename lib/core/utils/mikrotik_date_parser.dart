@@ -1,5 +1,10 @@
 /// Utilities for parsing MikroTik RouterOS v6 & v7 dates, uptimes, and byte totals.
 class MikrotikDateParser {
+  static int calculateCounterDelta(int current, int previous) {
+    if (previous < 0 || current < 0) return 0;
+    if (current >= previous) return current - previous;
+    return current;
+  }
   static const Map<String, int> _months = {
     'jan': 1,
     'feb': 2,
@@ -21,28 +26,73 @@ class MikrotikDateParser {
   static DateTime? parseDateTime(String? raw) {
     if (raw == null) return null;
     final s = raw.trim();
-    if (s.isEmpty || s == '-' || s == 'none') return null;
+    if (s.isEmpty || s == '-' || s == 'none' || s == 'never') return null;
 
-    // 1. Standard ISO / v7 yyyy-MM-dd HH:mm:ss
+    // 1. Standard ISO / v7 yyyy-MM-dd[ HH:mm:ss[.fff]]
     final normalizedIso = s.contains(' ') && !s.contains('/')
         ? s.replaceFirst(' ', 'T')
         : s;
     final direct = DateTime.tryParse(normalizedIso);
     if (direct != null) return direct;
 
-    // 2. MikroTik v6 format: mmm/dd/yyyy[ HH:mm:ss]
+    // 2. MikroTik v6 format: mmm/dd/yyyy[ HH:mm[:ss[.fff]]]
     final match = RegExp(
-      r'^([a-zA-Z]{3})/(\d{1,2})/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$',
+      r'^([a-zA-Z]{3})/(\d{1,2})/(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$',
     ).firstMatch(s);
     if (match != null) {
       final month = _months[match.group(1)!.toLowerCase()];
       final day = int.tryParse(match.group(2)!);
-      final year = int.tryParse(match.group(3)!);
+      var year = int.tryParse(match.group(3)!);
       if (month == null || day == null || year == null) return null;
+      if (year < 100) year += 2000;
       final hour = int.tryParse(match.group(4) ?? '0') ?? 0;
       final min = int.tryParse(match.group(5) ?? '0') ?? 0;
       final sec = int.tryParse(match.group(6) ?? '0') ?? 0;
       return DateTime(year, month, day, hour, min, sec);
+    }
+
+    // 3. Slash numeric format: yyyy/MM/dd[ HH:mm[:ss]]
+    final slashIso = RegExp(
+      r'^(\d{4})/(\d{1,2})/(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$',
+    ).firstMatch(s);
+    if (slashIso != null) {
+      final year = int.tryParse(slashIso.group(1)!);
+      final month = int.tryParse(slashIso.group(2)!);
+      final day = int.tryParse(slashIso.group(3)!);
+      if (year != null && month != null && day != null) {
+        final hour = int.tryParse(slashIso.group(4) ?? '0') ?? 0;
+        final min = int.tryParse(slashIso.group(5) ?? '0') ?? 0;
+        final sec = int.tryParse(slashIso.group(6) ?? '0') ?? 0;
+        return DateTime(year, month, day, hour, min, sec);
+      }
+    }
+
+    // 4. MikroTik v6 current-year format: mmm/dd HH:mm[:ss]
+    final shortYearMatch = RegExp(
+      r'^([a-zA-Z]{3})/(\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$',
+    ).firstMatch(s);
+    if (shortYearMatch != null) {
+      final month = _months[shortYearMatch.group(1)!.toLowerCase()];
+      final day = int.tryParse(shortYearMatch.group(2)!);
+      if (month == null || day == null) return null;
+      final now = DateTime.now();
+      final hour = int.tryParse(shortYearMatch.group(3) ?? '0') ?? 0;
+      final min = int.tryParse(shortYearMatch.group(4) ?? '0') ?? 0;
+      final sec = int.tryParse(shortYearMatch.group(5) ?? '0') ?? 0;
+      return DateTime(now.year, month, day, hour, min, sec);
+    }
+
+    // 5. MikroTik v6 same-day time-only format: HH:mm:ss
+    final timeOnlyMatch =
+        RegExp(r'^(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?$').firstMatch(s);
+    if (timeOnlyMatch != null) {
+      final now = DateTime.now();
+      final hour = int.tryParse(timeOnlyMatch.group(1) ?? '0') ?? 0;
+      final min = int.tryParse(timeOnlyMatch.group(2) ?? '0') ?? 0;
+      final sec = int.tryParse(timeOnlyMatch.group(3) ?? '0') ?? 0;
+      if (hour >= 0 && hour < 24 && min >= 0 && min < 60 && sec >= 0 && sec < 60) {
+        return DateTime(now.year, now.month, now.day, hour, min, sec);
+      }
     }
 
     return null;

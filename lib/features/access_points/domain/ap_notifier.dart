@@ -12,6 +12,8 @@ final apRepositoryProvider = Provider<ApRepository>((ref) {
 
 class ApState {
   final List<ApDevicesTableData> devices;
+  final Map<int, int> connectedUsersByApId;
+  final int totalActiveUsers;
   final bool isLoading;
   final bool isDiscovering;
   final List<DiscoveredNeighbor> discovered;
@@ -19,6 +21,8 @@ class ApState {
 
   const ApState({
     this.devices = const [],
+    this.connectedUsersByApId = const {},
+    this.totalActiveUsers = 0,
     this.isLoading = false,
     this.isDiscovering = false,
     this.discovered = const [],
@@ -27,6 +31,8 @@ class ApState {
 
   ApState copyWith({
     List<ApDevicesTableData>? devices,
+    Map<int, int>? connectedUsersByApId,
+    int? totalActiveUsers,
     bool? isLoading,
     bool? isDiscovering,
     List<DiscoveredNeighbor>? discovered,
@@ -34,6 +40,8 @@ class ApState {
   }) {
     return ApState(
       devices: devices ?? this.devices,
+      connectedUsersByApId: connectedUsersByApId ?? this.connectedUsersByApId,
+      totalActiveUsers: totalActiveUsers ?? this.totalActiveUsers,
       isLoading: isLoading ?? this.isLoading,
       isDiscovering: isDiscovering ?? this.isDiscovering,
       discovered: discovered ?? this.discovered,
@@ -47,11 +55,34 @@ class ApNotifier extends StateNotifier<ApState> {
 
   ApNotifier(this._repo) : super(const ApState());
 
-  Future<void> loadDevices(int connectionId) async {
+  Future<void> loadDevices(int connectionId, {RouterOsAdapter? adapter}) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final list = await _repo.getAllAps(connectionId);
-      state = state.copyWith(devices: list, isLoading: false);
+      var list = await _repo.getAllAps(connectionId);
+      if (list.isEmpty && adapter != null && connectionId > 0) {
+        try {
+          list = await _repo.autoDiscoverAndSaveAps(connectionId, adapter);
+        } catch (_) {}
+      }
+      Map<int, int> userCounts = state.connectedUsersByApId;
+      int totalActive = state.totalActiveUsers;
+      if (adapter != null) {
+        try {
+          final stats = await _repo.computeConnectedUsersPerAp(
+            connectionId: connectionId,
+            adapter: adapter,
+            devices: list,
+          );
+          userCounts = stats.usersByApId;
+          totalActive = stats.totalActiveUsers;
+        } catch (_) {}
+      }
+      state = state.copyWith(
+        devices: list,
+        connectedUsersByApId: userCounts,
+        totalActiveUsers: totalActive,
+        isLoading: false,
+      );
     } catch (e) {
       state = state.copyWith(
           isLoading: false, errorMessage: 'تعذر تحميل الأجهزة: $e');
@@ -66,8 +97,15 @@ class ApNotifier extends StateNotifier<ApState> {
       if (autoSave && connectionId != null && connectionId > 0) {
         final updatedDevices =
             await _repo.autoDiscoverAndSaveAps(connectionId, adapter);
+        final stats = await _repo.computeConnectedUsersPerAp(
+          connectionId: connectionId,
+          adapter: adapter,
+          devices: updatedDevices,
+        );
         state = state.copyWith(
           devices: updatedDevices,
+          connectedUsersByApId: stats.usersByApId,
+          totalActiveUsers: stats.totalActiveUsers,
           discovered: neighbors,
           isDiscovering: false,
         );

@@ -46,9 +46,15 @@ app.*.map.json
 /android/app/release
 /android/build/
 /android/.gradle/
+/android/key.properties
+*.jks
+*.keystore
 
 # Font downloads (variable font used as source)
 assets/fonts/Cairo-Variable.ttf
 
 # Widget Preview related
 .widget_preview/
+
+# Rust build artifacts
+rust/**/target/

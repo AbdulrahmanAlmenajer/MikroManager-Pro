@@ -1,15 +1,17 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:drift/drift.dart' as drift;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/session/router_session.dart';
+import '../../../core/session/session_controller.dart';
+import '../../../core/utils/local_file_helper.dart';
 import '../../hotspot/domain/hotspot_notifier.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../../userman/domain/userman_notifier.dart';
@@ -20,13 +22,15 @@ import '../domain/vouchers_notifier.dart';
 class TabularCardRow {
   final String id;
   String title;
-  String type; // netName, username, password, validity, price, dataLimit, serialNumber, customText
+  String type; // netName, username, password, validity, price, printDate, serialNumber, customText
+  String? customValue;
   bool isVisible;
 
   TabularCardRow({
     required this.id,
     required this.title,
     required this.type,
+    this.customValue,
     this.isVisible = true,
   });
 
@@ -34,6 +38,7 @@ class TabularCardRow {
         'id': id,
         'title': title,
         'type': type,
+        if (customValue != null) 'customValue': customValue,
         'isVisible': isVisible,
       };
 
@@ -41,6 +46,7 @@ class TabularCardRow {
         id: json['id'] as String? ?? UniqueKey().toString(),
         title: json['title'] as String? ?? '',
         type: json['type'] as String? ?? 'username',
+        customValue: json['customValue'] as String?,
         isVisible: json['isVisible'] as bool? ?? true,
       );
 }
@@ -78,7 +84,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   final _dataLimitCtrl = TextEditingController(text: '10 GB');
 
   // Serial Number controls
-  bool _enableSerial = false;
+  bool _enableSerial = true;
   final _serialPrefixCtrl = TextEditingController(text: 'SN-');
   final _serialStartCtrl = TextEditingController(text: '1');
   int _serialPadding = 4;
@@ -104,6 +110,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   bool _enablePageNumber = true;
   double _pageNumberSize = 8.0;
   String _pageNumberFormat = 'صفحة {page} من {total}';
+  final _pageNumberFormatCtrl =
+      TextEditingController(text: 'صفحة {page} من {total}');
 
   // Group B: Card Specs
   double _borderWidth = 1.2;
@@ -156,8 +164,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       'username': {
         'label': 'اسم المستخدم',
         'visible': true,
-        'x': 50.0,
-        'y': 48.0,
+        'x': 34.0,
+        'y': 38.0,
         'fontSize': 13.0,
         'bold': true,
         'italic': false,
@@ -166,8 +174,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       'password': {
         'label': 'كلمة المرور',
         'visible': true,
-        'x': 50.0,
-        'y': 62.0,
+        'x': 34.0,
+        'y': 60.0,
         'fontSize': 11.0,
         'bold': false,
         'italic': false,
@@ -176,15 +184,15 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       'qrCode': {
         'label': 'الباركود / QR',
         'visible': true,
-        'x': 82.0,
-        'y': 55.0,
+        'x': 84.0,
+        'y': 46.0,
         'size': 36.0,
       },
       'networkName': {
         'label': 'اسم الشبكة',
         'visible': true,
         'x': 50.0,
-        'y': 16.0,
+        'y': 10.0,
         'fontSize': 12.0,
         'bold': true,
         'italic': false,
@@ -193,8 +201,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       'price': {
         'label': 'السعر',
         'visible': true,
-        'x': 18.0,
-        'y': 84.0,
+        'x': 14.0,
+        'y': 88.0,
         'fontSize': 11.0,
         'bold': true,
         'italic': false,
@@ -204,7 +212,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         'label': 'الصلاحية',
         'visible': true,
         'x': 50.0,
-        'y': 84.0,
+        'y': 88.0,
         'fontSize': 9.5,
         'bold': false,
         'italic': false,
@@ -213,8 +221,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       'printDate': {
         'label': 'تاريخ الطبعة',
         'visible': false,
-        'x': 82.0,
-        'y': 84.0,
+        'x': 14.0,
+        'y': 12.0,
         'fontSize': 8.5,
         'bold': false,
         'italic': false,
@@ -223,14 +231,32 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       'serialNumber': {
         'label': 'الرقم التسلسلي',
         'visible': true,
-        'x': 50.0,
-        'y': 92.0,
-        'fontSize': 9.0,
+        'x': 86.0,
+        'y': 88.0,
+        'fontSize': 8.5,
         'bold': false,
         'italic': false,
         'color': 0xFF64748B,
       },
     };
+  }
+
+  String _previewSerialSample() {
+    final start = int.tryParse(_serialStartCtrl.text.trim()) ?? 1;
+    final safeStart = start < 0 ? 1 : start;
+    return '${_serialPrefixCtrl.text}${safeStart.toString().padLeft(_serialPadding, '0')}';
+  }
+
+  void _setSerialEnabled(bool enabled) {
+    setState(() {
+      _enableSerial = enabled;
+      _elementsConfig['serialNumber']?['visible'] = enabled;
+      for (final row in _tableRows) {
+        if (row.type == 'serialNumber') {
+          row.isVisible = enabled;
+        }
+      }
+    });
   }
 
   Future<void> _initSuggestedSerial() async {
@@ -259,6 +285,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     _serialStartCtrl.dispose();
     _templateNameCtrl.dispose();
     _pageNoteCtrl.dispose();
+    _pageNumberFormatCtrl.dispose();
     super.dispose();
   }
 
@@ -266,8 +293,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     setState(() {
       _selectedTemplate = t;
       _templateNameCtrl.text = t.name;
-      _columnsCount = t.cardsPerRow;
-      _rowsCount = (t.cardsPerPage / t.cardsPerRow).ceil();
+      _columnsCount = t.cardsPerRow.clamp(1, 8);
+      _rowsCount = (t.cardsPerPage / _columnsCount).ceil().clamp(1, 30);
       _marginH = t.marginMm;
       _marginV = t.marginMm;
       _borderWidth = t.borderWidth;
@@ -275,6 +302,9 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       _borderColor = Color(t.borderColorHex);
       _bgImagePath = t.logoPath;
       _showQr = t.showQrCode;
+      if (t.headerText != null && t.headerText!.trim().isNotEmpty) {
+        _netNameCtrl.text = t.headerText!;
+      }
 
       if (t.configJson != null && t.configJson!.isNotEmpty) {
         try {
@@ -302,6 +332,16 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           }
           if (decoded['pageNumberFormat'] is String) {
             _pageNumberFormat = decoded['pageNumberFormat'] as String;
+            _pageNumberFormatCtrl.text = _pageNumberFormat;
+          }
+          if (decoded['enableSerial'] is bool) {
+            _enableSerial = decoded['enableSerial'] as bool;
+          }
+          if (decoded['serialPrefix'] is String) {
+            _serialPrefixCtrl.text = decoded['serialPrefix'] as String;
+          }
+          if (decoded['serialPadding'] is int) {
+            _serialPadding = (decoded['serialPadding'] as int).clamp(1, 8);
           }
           if (decoded['showQr'] is bool) {
             _showQr = decoded['showQr'] as bool;
@@ -322,6 +362,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         } catch (_) {}
       }
       _elementsConfig['qrCode']?['visible'] = _showQr;
+      _elementsConfig['serialNumber']?['visible'] = _enableSerial;
     });
   }
 
@@ -336,6 +377,9 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         'enablePageNumber': _enablePageNumber,
         'pageNumberSize': _pageNumberSize,
         'pageNumberFormat': _pageNumberFormat,
+        'enableSerial': _enableSerial,
+        'serialPrefix': _serialPrefixCtrl.text,
+        'serialPadding': _serialPadding,
         'showQr': _showQr,
       };
 
@@ -412,8 +456,20 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       await (db.update(db.voucherTemplatesTable)
             ..where((t) => t.id.equals(_selectedTemplate!.id)))
           .write(companion);
+      final updated = await (db.select(db.voucherTemplatesTable)
+            ..where((t) => t.id.equals(_selectedTemplate!.id)))
+          .getSingleOrNull();
+      if (updated != null && mounted) {
+        setState(() => _selectedTemplate = updated);
+      }
     } else {
-      await db.into(db.voucherTemplatesTable).insert(companion);
+      final newId = await db.into(db.voucherTemplatesTable).insert(companion);
+      final inserted = await (db.select(db.voucherTemplatesTable)
+            ..where((t) => t.id.equals(newId)))
+          .getSingleOrNull();
+      if (inserted != null && mounted) {
+        setState(() => _selectedTemplate = inserted);
+      }
     }
 
     if (mounted) {
@@ -466,6 +522,20 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   }
 
   Future<void> _handlePdfPreview() async {
+    final session = ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canPrintVouchers) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            RouterSession.deniedMessageFor(RouterActionPermission.printCards),
+          ),
+          backgroundColor: AppColors.deleteRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final qty = int.tryParse(_quantityCtrl.text.trim()) ?? 0;
     if (qty < 1 || qty > 50000) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -520,7 +590,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
             showQrCode: includeQr,
           );
       if (!mounted) return;
-      context.push('/print-preview');
+      await context.push('/print-preview');
+      if (mounted) {
+        _initSuggestedSerial();
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -545,18 +618,21 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
 
     // Initial Profile Sync
     if (_isUserManager) {
-      if (usermanState.parsedProfiles.isNotEmpty &&
-          (_selectedUmProfile.isEmpty ||
-              !usermanState.parsedProfiles.any((p) => p.name == _selectedUmProfile))) {
-        final first = usermanState.parsedProfiles.first;
-        _selectedUmProfile = first.name;
-        if (first.price > 0 && _priceCtrl.text == '500') {
-          _priceCtrl.text = first.price.toStringAsFixed(0);
+      if (usermanState.parsedProfiles.isNotEmpty) {
+        final matched = usermanState.parsedProfiles
+            .where((p) => p.name == _selectedUmProfile)
+            .firstOrNull;
+        final target = matched ?? usermanState.parsedProfiles.first;
+        if (matched == null) {
+          _selectedUmProfile = target.name;
         }
-        if (first.validity != null &&
-            first.validity!.trim().isNotEmpty &&
-            _validityCtrl.text == '1 شهر') {
-          _validityCtrl.text = first.validity!.trim();
+        if (_priceCtrl.text == '500' && target.price > 0) {
+          _priceCtrl.text = target.price.toStringAsFixed(0);
+        }
+        if (_validityCtrl.text == '1 شهر' &&
+            target.validity != null &&
+            target.validity!.trim().isNotEmpty) {
+          _validityCtrl.text = target.validity!.trim();
         }
       }
     } else {
@@ -648,8 +724,13 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
 
   Widget _buildTopTemplateBar(List<VoucherTemplatesTableData> templates) {
     final theme = Theme.of(context);
-    final borderColor =
-        theme.brightness == Brightness.dark ? Colors.white12 : AppColors.border;
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.white12 : AppColors.border;
+    final matchedTemplate = _selectedTemplate == null
+        ? null
+        : templates.where((t) => t.id == _selectedTemplate!.id).firstOrNull;
+    final canDelete = matchedTemplate != null;
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -660,7 +741,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Action Buttons: حفظ (أخضر مصمت) | جديد + (رمادي مزرق) | حذف (وردي فاتح)
+          // Action Buttons: حفظ القالب | جديد | حذف
           Row(
             children: [
               Expanded(
@@ -675,7 +756,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   ),
                   onPressed: _saveCurrentTemplate,
                   icon: const Icon(Icons.save_rounded, size: 18),
-                  label: const Text('حفظ القالب', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('حفظ القالب',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(width: 8),
@@ -692,30 +774,43 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   onPressed: () {
                     setState(() {
                       _selectedTemplate = null;
-                      _templateNameCtrl.text = 'قالب مخصص ${DateTime.now().millisecond}';
+                      _templateNameCtrl.text =
+                          'قالب مخصص ${DateTime.now().millisecond}';
                     });
                   },
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('جديد +', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('جديد',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(width: 8),
               InkWell(
-                onTap: _deleteCurrentTemplate,
+                onTap: canDelete ? _deleteCurrentTemplate : null,
                 borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.deletePink,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.deleteRed.withValues(alpha: 0.3)),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.deleteRed),
-                      SizedBox(width: 4),
-                      Text('حذف', style: TextStyle(color: AppColors.deleteRed, fontWeight: FontWeight.bold)),
-                    ],
+                child: Opacity(
+                  opacity: canDelete ? 1.0 : 0.45,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.deleteRed.withValues(alpha: 0.16)
+                          : AppColors.deletePink,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                          color: AppColors.deleteRed.withValues(alpha: 0.35)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.delete_outline_rounded,
+                            size: 18, color: AppColors.deleteRed),
+                        SizedBox(width: 4),
+                        Text('حذف',
+                            style: TextStyle(
+                                color: AppColors.deleteRed,
+                                fontWeight: FontWeight.bold)),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -723,24 +818,48 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           ),
           const SizedBox(height: 10),
 
-          // Template Selector Dropdown
-          DropdownButtonFormField<VoucherTemplatesTableData>(
-            isExpanded: true,
-            value: _selectedTemplate,
-            decoration: InputDecoration(
-              labelText: 'اختر قالب التصميم',
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            items: templates.map((t) {
-              return DropdownMenuItem(
-                value: t,
-                child: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              );
-            }).toList(),
-            onChanged: (val) {
-              if (val != null) _applyTemplate(val);
-            },
+          // Template Selector & Editable Name
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<VoucherTemplatesTableData>(
+                  isExpanded: true,
+                  value: matchedTemplate,
+                  decoration: InputDecoration(
+                    labelText: 'القالب المحفوظ',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: templates.map((t) {
+                    return DropdownMenuItem(
+                      value: t,
+                      child:
+                          Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) _applyTemplate(val);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _templateNameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'اسم القالب',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -761,17 +880,9 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Keep both system choices visible on narrow phone screens.
+          // Keep User Manager primary (right side in RTL) and both choices visible on narrow screens.
           Row(
             children: [
-              Expanded(
-                child: _buildSystemChoice(
-                  isUserManager: false,
-                  label: 'هوتسبوت',
-                  icon: Icons.wifi_tethering_rounded,
-                ),
-              ),
-              const SizedBox(width: 8),
               Expanded(
                 child: _buildSystemChoice(
                   isUserManager: true,
@@ -779,9 +890,17 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   icon: Icons.manage_accounts_rounded,
                 ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildSystemChoice(
+                  isUserManager: false,
+                  label: 'هوتسبوت',
+                  icon: Icons.wifi_tethering_rounded,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
           // Distinct Package Dropdowns
           if (_isUserManager) ...[
@@ -791,7 +910,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   child: DropdownButtonFormField<String>(
                     key: const ValueKey('userman-profile-dropdown'),
                     isExpanded: true,
-                    value: _selectedUmProfile.isNotEmpty ? _selectedUmProfile : null,
+                    value: usermanState.parsedProfiles
+                            .any((p) => p.name == _selectedUmProfile)
+                        ? _selectedUmProfile
+                        : null,
                     hint: Text(
                       usermanState.isLoading
                           ? 'جارٍ تحميل البروفايلات...'
@@ -857,7 +979,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   child: DropdownButtonFormField<String>(
                     key: const ValueKey('hotspot-profile-dropdown'),
                     isExpanded: true,
-                    value: _selectedHsProfile.isNotEmpty ? _selectedHsProfile : null,
+                    value: hotspotState.profiles
+                            .any((p) => p['name']?.toString() == _selectedHsProfile)
+                        ? _selectedHsProfile
+                        : null,
                     hint: Text(
                       hotspotState.isLoading
                           ? 'جارٍ تحميل البروفايلات...'
@@ -1008,7 +1133,15 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               return ChoiceChip(
                 label: Text('$preset كرت'),
                 selected: selected,
-                selectedColor: AppColors.addGreen.withValues(alpha: 0.18),
+                selectedColor: AppColors.addGreen,
+                checkmarkColor: Colors.white,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: selected
+                      ? Colors.white
+                      : theme.colorScheme.onSurface,
+                ),
                 onSelected: (_) {
                   setState(() {
                     _quantityCtrl.text = preset.toString();
@@ -1022,45 +1155,12 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
             children: [
               Expanded(
                 child: TextField(
-                  controller: _prefixCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: 'بادئة الكود (اختياري)',
-                    hintText: 'مثال: VIP-',
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
                   controller: _priceCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    labelText: 'السعر (YER)',
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _netNameCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: 'اسم الشبكة على الكرت',
+                    labelText: 'السعر (ر.ي)',
                     contentPadding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(
@@ -1084,7 +1184,42 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ),
             ],
           ),
-          const Divider(height: 16),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _netNameCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'اسم الشبكة على الكرت',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _prefixCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'بادئة الكود',
+                    hintText: 'VIP-',
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 10),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 14),
           Material(
             color: Colors.transparent,
             child: SwitchListTile(
@@ -1095,8 +1230,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ),
               subtitle: Text(
                 qtyVal >= 1000
-                    ? 'ننصح بإيقاف QR للكميات الكبيرة (5000+ كرت) لتسريع توليد الـ PDF وتقليل حجمه.'
-                    : 'يُستخدم لتسجيل الدخول السريع بالكاميرا، ويمكنك تعطيله لطباعة أسرع.',
+                    ? 'يُنصح بتعطيل QR للدفعات الكبيرة (5000+) لتسريع PDF.'
+                    : 'للدخول السريع بالكاميرا — عطّله لطباعة أسرع.',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 11),
               ),
               value: _showQr,
@@ -1107,6 +1244,28 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   _elementsConfig['qrCode']?['visible'] = v;
                 });
               },
+            ),
+          ),
+          const Divider(height: 8),
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'تضمين الرقم التسلسلي على الكرت',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                _enableSerial
+                    ? 'يبدأ من: ${_previewSerialSample()} (يُحفظ في السجل والراوتر)'
+                    : 'عطّلته — لن تتم إضافة رقم تسلسلي على الكروت',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11),
+              ),
+              value: _enableSerial,
+              activeColor: AppColors.addGreen,
+              onChanged: _setSerialEnabled,
             ),
           ),
         ],
@@ -1143,24 +1302,60 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
         ),
         const SizedBox(height: 10),
         // Calculated Info Card
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('إجمالي الكروت بالصفحة:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-              Text(
-                '$_columnsCount × $_rowsCount = ${_columnsCount * _rowsCount} كرت',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
-              ),
-            ],
-          ),
-        ),
+        Builder(builder: (context) {
+          final spacingXMm = _marginH * 0.6;
+          final spacingYMm = _marginV * 0.6;
+          final cardW = ((200.0 - spacingXMm * (_columnsCount - 1)) / _columnsCount)
+              .clamp(10.0, 200.0);
+          final footerMm = _enablePageNumber ? 9.0 : 0.0;
+          final cardH =
+              ((280.0 - footerMm - spacingYMm * (_rowsCount - 1)) / _rowsCount)
+                  .clamp(8.0, 280.0);
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border:
+                  Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('إجمالي الكروت بالصفحة:',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.bold)),
+                    Text(
+                      '$_columnsCount × $_rowsCount = ${_columnsCount * _rowsCount} كرت',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('مقاس الكرت التقديري (A4):',
+                        style: TextStyle(
+                            fontSize: 11.5, color: AppColors.textSecondary)),
+                    Text(
+                      '${cardW.toStringAsFixed(1)} × ${cardH.toStringAsFixed(1)} مم',
+                      style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
         const SizedBox(height: 10),
         Material(
           color: Colors.transparent,
@@ -1225,14 +1420,14 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           ),
           const SizedBox(height: 8),
           TextFormField(
-            initialValue: _pageNumberFormat,
+            controller: _pageNumberFormatCtrl,
             decoration: InputDecoration(
               labelText: 'صيغة ترقيم الصفحة',
               hintText: 'صفحة {page} من {total}',
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onChanged: (val) => _pageNumberFormat = val,
+            onChanged: (val) => setState(() => _pageNumberFormat = val),
           ),
         ],
       ],
@@ -1320,9 +1515,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
             itemCount: _tableRows.length,
             itemBuilder: (context, idx) {
               final row = _tableRows[idx];
+              final isCustom = row.type == 'customText';
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: Theme.of(context).cardColor,
                   borderRadius: BorderRadius.circular(8),
@@ -1336,24 +1532,64 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   children: [
                     IconButton(
                       icon: Icon(
-                        row.isVisible ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        row.isVisible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
                         size: 18,
-                        color: row.isVisible ? AppColors.addGreen : AppColors.textSecondary,
+                        color: row.isVisible
+                            ? AppColors.addGreen
+                            : AppColors.textSecondary,
                       ),
                       onPressed: () {
-                        setState(() => row.isVisible = !row.isVisible);
+                        if (row.type == 'serialNumber') {
+                          _setSerialEnabled(!row.isVisible);
+                        } else {
+                          setState(() => row.isVisible = !row.isVisible);
+                        }
                       },
                     ),
                     Expanded(
-                      child: Text(
-                        row.title,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          decoration: row.isVisible ? null : TextDecoration.lineThrough,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            row.title,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              decoration: row.isVisible
+                                  ? null
+                                  : TextDecoration.lineThrough,
+                            ),
+                          ),
+                          if (isCustom &&
+                              row.customValue != null &&
+                              row.customValue!.trim().isNotEmpty)
+                            Text(
+                              row.customValue!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppColors.textSecondary),
+                            ),
+                        ],
                       ),
                     ),
+                    if (isCustom)
+                      IconButton(
+                        tooltip: 'تعديل الصف',
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        onPressed: () => _showTabularRowDialog(existing: row),
+                      ),
+                    if (isCustom)
+                      IconButton(
+                        tooltip: 'حذف الصف',
+                        icon: const Icon(Icons.delete_outline,
+                            size: 16, color: AppColors.deleteRed),
+                        onPressed: () =>
+                            setState(() => _tableRows.removeAt(idx)),
+                      ),
                     if (idx > 0)
                       IconButton(
                         icon: const Icon(Icons.arrow_upward, size: 16),
@@ -1384,19 +1620,10 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: AppColors.addGreen),
-              onPressed: () {
-                setState(() {
-                  _tableRows.add(
-                    TabularCardRow(
-                      id: UniqueKey().toString(),
-                      title: 'صف مخصص',
-                      type: 'customText',
-                    ),
-                  );
-                });
-              },
+              onPressed: () => _showTabularRowDialog(),
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('+ إضافة صف للجدول', style: TextStyle(fontWeight: FontWeight.bold)),
+              label: const Text('إضافة صف للجدول',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
         ],
@@ -1516,7 +1743,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                 value: _enableSerial,
                 activeColor: AppColors.addGreen,
-                onChanged: (v) => setState(() => _enableSerial = v),
+                onChanged: _setSerialEnabled,
               ),
             ),
             if (_enableSerial) ...[
@@ -1525,6 +1752,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   Expanded(
                     child: TextField(
                       controller: _serialPrefixCtrl,
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: 'بادئة السيريال',
                         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1537,6 +1765,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                     child: TextField(
                       controller: _serialStartCtrl,
                       keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: 'بداية السيريال',
                         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1585,6 +1814,8 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
               ),
             ),
             child: ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
               initiallyExpanded: isSelected,
               onExpansionChanged: (exp) {
                 if (exp) setState(() => _selectedElementKey = key);
@@ -1595,56 +1826,108 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                     value: visible,
                     activeColor: AppColors.addGreen,
                     onChanged: (v) {
-                      setState(() {
-                        cfg['visible'] = v;
-                        if (key == 'qrCode') _showQr = v;
-                      });
+                      if (key == 'serialNumber') {
+                        _setSerialEnabled(v);
+                      } else {
+                        setState(() {
+                          cfg['visible'] = v;
+                          if (key == 'qrCode') _showQr = v;
+                        });
+                      }
                     },
                   ),
                   const SizedBox(width: 4),
-                  Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        if (key == 'password' &&
+                            _credentialMode != CredentialMode.usernameAndPassword)
+                          Text(
+                            _credentialMode == CredentialMode.usernameOnly
+                                ? 'مخفي لأن النمط "اسم مستخدم فقط"'
+                                : 'مطابق لاسم المستخدم حسب النمط المختار',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 10, color: AppColors.textSecondary),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
               childrenPadding: const EdgeInsets.all(12),
               children: [
-                // Directional D-Pad Controls
+                // Directional D-Pad Controls (kept visually LTR so Left/Right match card coords)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('تحريك المكان بالأسهم:', style: TextStyle(fontSize: 12)),
-                    Row(
-                      children: [
-                        _buildArrowButton(Icons.arrow_upward, () {
-                          setState(() {
-                            final y = (cfg['y'] as num).toDouble();
-                            cfg['y'] = (y - _movementStepMm).clamp(0.0, 100.0);
-                          });
-                        }),
-                        const SizedBox(width: 4),
-                        _buildArrowButton(Icons.arrow_downward, () {
-                          setState(() {
-                            final y = (cfg['y'] as num).toDouble();
-                            cfg['y'] = (y + _movementStepMm).clamp(0.0, 100.0);
-                          });
-                        }),
-                        const SizedBox(width: 4),
-                        _buildArrowButton(Icons.arrow_back, () {
-                          setState(() {
-                            final x = (cfg['x'] as num).toDouble();
-                            cfg['x'] = (x - _movementStepMm).clamp(0.0, 100.0);
-                          });
-                        }),
-                        const SizedBox(width: 4),
-                        _buildArrowButton(Icons.arrow_forward, () {
-                          setState(() {
-                            final x = (cfg['x'] as num).toDouble();
-                            cfg['x'] = (x + _movementStepMm).clamp(0.0, 100.0);
-                          });
-                        }),
-                      ],
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Row(
+                        children: [
+                          _buildArrowButton(Icons.keyboard_arrow_left_rounded, () {
+                            setState(() {
+                              final x = (cfg['x'] as num).toDouble();
+                              cfg['x'] = (x - _movementStepMm).clamp(5.0, 95.0);
+                            });
+                          }),
+                          const SizedBox(width: 4),
+                          _buildArrowButton(Icons.keyboard_arrow_up_rounded, () {
+                            setState(() {
+                              final y = (cfg['y'] as num).toDouble();
+                              cfg['y'] = (y - _movementStepMm).clamp(5.0, 95.0);
+                            });
+                          }),
+                          const SizedBox(width: 4),
+                          _buildArrowButton(Icons.keyboard_arrow_down_rounded, () {
+                            setState(() {
+                              final y = (cfg['y'] as num).toDouble();
+                              cfg['y'] = (y + _movementStepMm).clamp(5.0, 95.0);
+                            });
+                          }),
+                          const SizedBox(width: 4),
+                          _buildArrowButton(Icons.keyboard_arrow_right_rounded, () {
+                            setState(() {
+                              final x = (cfg['x'] as num).toDouble();
+                              cfg['x'] = (x + _movementStepMm).clamp(5.0, 95.0);
+                            });
+                          }),
+                        ],
+                      ),
                     ),
                   ],
                 ),
+                if (cfg.containsKey('size')) ...[
+                  const SizedBox(height: 8),
+                  _buildStepper(
+                    label: 'حجم رمز QR',
+                    value: (cfg['size'] as num).toDouble(),
+                    min: 20,
+                    max: 72,
+                    onDecrement: () {
+                      setState(() {
+                        final sz = (cfg['size'] as num).toDouble();
+                        cfg['size'] = (sz - 2.0).clamp(20.0, 72.0);
+                      });
+                    },
+                    onIncrement: () {
+                      setState(() {
+                        final sz = (cfg['size'] as num).toDouble();
+                        cfg['size'] = (sz + 2.0).clamp(20.0, 72.0);
+                      });
+                    },
+                  ),
+                ],
                 if (cfg.containsKey('fontSize')) ...[
                   const SizedBox(height: 8),
                   _buildStepper(
@@ -1690,17 +1973,25 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   }
 
   Widget _buildArrowButton(IconData icon, VoidCallback onTap) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        width: 32,
-        height: 32,
+        width: 36,
+        height: 36,
         decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.1),
+          color: AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.1),
           borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: AppColors.primary.withValues(alpha: 0.3),
+          ),
         ),
-        child: Icon(icon, size: 18, color: AppColors.primary),
+        child: Icon(
+          icon,
+          size: 20,
+          color: isDark ? AppColors.emeraldLight : AppColors.primary,
+        ),
       ),
     );
   }
@@ -1711,14 +2002,21 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
 
   Widget _buildStickyLivePreviewDock({bool isGenerating = false}) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final secondaryColor =
         theme.textTheme.bodySmall?.color ?? AppColors.textSecondary;
+    final headerColor = isDark ? AppColors.emeraldLight : AppColors.primary;
     return Container(
       decoration: BoxDecoration(
         color: theme.cardColor,
+        border: Border(
+          top: BorderSide(
+            color: isDark ? Colors.white12 : AppColors.border,
+          ),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.1),
             blurRadius: 10,
             offset: const Offset(0, -3),
           ),
@@ -1731,27 +2029,28 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Dock Header: معاينة 👁 + Active element
+              // Dock Header: معاينة + Active element
               Row(
                 children: [
                   Expanded(
                     child: Row(
-                    children: [
-                      const Icon(Icons.remove_red_eye_rounded, size: 16, color: AppColors.primary),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'معاينة 👁 (${_elementsConfig[_selectedElementKey]?['label'] ?? _selectedElementKey})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: AppColors.primary,
+                      children: [
+                        Icon(Icons.visibility_rounded,
+                            size: 16, color: headerColor),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'معاينة: ${_elementsConfig[_selectedElementKey]?['label'] ?? _selectedElementKey}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: headerColor,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1804,148 +2103,234 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   }
 
   Widget _buildLiveCardPreviewWidget() {
-    return Container(
-      height: 110,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(_borderRadius),
-        border: Border.all(color: _borderColor, width: _borderWidth),
-        image: _bgImagePath != null && File(_bgImagePath!).existsSync()
-            ? DecorationImage(
-                image: FileImage(File(_bgImagePath!)),
-                fit: BoxFit.cover,
-              )
-            : null,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Container(
+          height: 118,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(_borderRadius),
+            border: Border.all(
+              color:
+                  _borderWidth <= 0 ? const Color(0xFFCBD5E1) : _borderColor,
+              width: _borderWidth <= 0 ? 0.5 : _borderWidth,
+            ),
+            image: () {
+              final imgProvider =
+                  LocalFileHelper.imageProviderFromPath(_bgImagePath);
+              if (imgProvider == null) return null;
+              return DecorationImage(image: imgProvider, fit: BoxFit.cover);
+            }(),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(_borderRadius),
+            child: _useTabularLayout
+                ? _buildTabularLiveCard()
+                : _buildFreeformLiveCard(),
+          ),
+        ),
       ),
-      child: _useTabularLayout
-          ? _buildTabularLiveCard()
-          : _buildFreeformLiveCard(),
     );
   }
 
   Widget _buildTabularLiveCard() {
-    final activeRows = _tableRows.where((r) => r.isVisible).take(4).toList();
-    return Padding(
-      padding: const EdgeInsets.all(6),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: activeRows.map((r) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                r.title,
-                style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
-              ),
-              Text(
-                _getMockValueForRow(r.type),
-                style: const TextStyle(
-                  fontSize: 11,
+    final activeRows = _tableRows.where((r) {
+      if (!r.isVisible) return false;
+      if (r.type == 'serialNumber' && !_enableSerial) return false;
+      if (r.type == 'password' &&
+          _credentialMode == CredentialMode.usernameOnly) {
+        return false;
+      }
+      return true;
+    }).toList();
+    final sampleCode = '${_prefixCtrl.text.trim()}849201';
+    final rowFontSize = activeRows.length >= 6 ? 8.5 : 9.5;
+    final tableCol = Column(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: activeRows.map((r) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              r.title,
+              style: TextStyle(
+                  fontSize: rowFontSize, color: AppColors.textSecondary),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                _getMockValueForRow(r),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: rowFontSize + 0.8,
                   fontWeight: FontWeight.bold,
-                  color: Color(0xFF0F172A),
+                  color: const Color(0xFF0F172A),
                 ),
               ),
-            ],
-          );
-        }).toList(),
-      ),
+            ),
+          ],
+        );
+      }).toList(),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      child: _showQr
+          ? Row(
+              children: [
+                Expanded(child: tableCol),
+                const SizedBox(width: 8),
+                QrImageView(
+                  data: 'http://login.hotspot/?user=$sampleCode',
+                  size: 56,
+                  padding: EdgeInsets.zero,
+                ),
+              ],
+            )
+          : tableCol,
     );
   }
 
-  String _getMockValueForRow(String type) {
-    switch (type) {
+  String _getMockValueForRow(TabularCardRow row) {
+    final sampleCode = '${_prefixCtrl.text.trim()}849201';
+    switch (row.type) {
       case 'netName':
         return _netNameCtrl.text;
       case 'username':
-        return '849201';
+        return sampleCode;
       case 'password':
+        if (_credentialMode == CredentialMode.usernameOnly) return '-';
+        if (_credentialMode == CredentialMode.identical) return sampleCode;
         return '4591';
       case 'validity':
         return _validityCtrl.text;
       case 'price':
-        return '${_priceCtrl.text} YER';
+        return '${_priceCtrl.text} ر.ي';
+      case 'printDate':
+        return DateFormat('yyyy/MM/dd').format(DateTime.now());
       case 'serialNumber':
-        return '${_serialPrefixCtrl.text}0001';
+        return _enableSerial ? _previewSerialSample() : '-';
+      case 'customText':
+        return (row.customValue != null && row.customValue!.trim().isNotEmpty)
+            ? row.customValue!.trim()
+            : 'نص مخصص';
       default:
-        return 'قيمة الكرت';
+        return row.customValue ?? 'قيمة الكرت';
     }
   }
 
   Widget _buildFreeformLiveCard() {
-    final userCfg = _elementsConfig['username']!;
-    final passCfg = _elementsConfig['password']!;
-    final qrCfg = _elementsConfig['qrCode']!;
-    final netCfg = _elementsConfig['networkName']!;
-    final priceCfg = _elementsConfig['price']!;
+    final sampleCode = '${_prefixCtrl.text.trim()}849201';
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final h = constraints.maxHeight;
 
-    return Stack(
-      children: [
-        if (netCfg['visible'] as bool? ?? true)
-          Positioned(
-            top: 6,
-            left: 0,
-            right: 0,
-            child: Text(
-              _netNameCtrl.text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: netCfg['bold'] as bool? ?? true ? FontWeight.bold : FontWeight.normal,
-                color: Color(netCfg['color'] as int? ?? 0xFF0F766E),
+        Widget positionedText(String key, String text, {double maxWidthFrac = 0.72}) {
+          final cfg = _elementsConfig[key]!;
+          if (!(cfg['visible'] as bool? ?? true) || text.trim().isEmpty) {
+            return const SizedBox.shrink();
+          }
+          final xPct = ((cfg['x'] as num?)?.toDouble() ?? 50.0).clamp(5.0, 95.0);
+          final yPct = ((cfg['y'] as num?)?.toDouble() ?? 50.0).clamp(5.0, 95.0);
+          final fontSize = (cfg['fontSize'] as num?)?.toDouble() ?? 11.0;
+          final isBold = cfg['bold'] as bool? ?? false;
+          final isItalic = cfg['italic'] as bool? ?? false;
+          final color = Color(cfg['color'] as int? ?? 0xFF0F172A);
+          final isActive = _selectedElementKey == key;
+
+          return Align(
+            alignment: Alignment((xPct / 50.0) - 1.0, (yPct / 50.0) - 1.0),
+            child: Container(
+              constraints: BoxConstraints(maxWidth: w * maxWidthFrac),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: isActive
+                  ? BoxDecoration(
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.65),
+                        width: 1,
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                      color: AppColors.primary.withValues(alpha: 0.06),
+                    )
+                  : null,
+              child: Text(
+                text,
+                textDirection: TextDirection.rtl,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: fontSize.clamp(7.0, 22.0),
+                  fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+                  fontStyle: isItalic ? FontStyle.italic : FontStyle.normal,
+                  color: color,
+                ),
               ),
             ),
-          ),
-        if (qrCfg['visible'] as bool? ?? true)
-          Positioned(
-            left: 10,
-            top: 28,
-            child: QrImageView(
-              data: 'http://login.hotspot/?user=849201',
-              size: 40,
-              padding: EdgeInsets.zero,
+          );
+        }
+
+        final qrCfg = _elementsConfig['qrCode']!;
+        final qrVisible = _showQr && (qrCfg['visible'] as bool? ?? true);
+        final qrX = ((qrCfg['x'] as num?)?.toDouble() ?? 82.0).clamp(10.0, 92.0);
+        final qrY = ((qrCfg['y'] as num?)?.toDouble() ?? 55.0).clamp(15.0, 88.0);
+        final qrSize = ((qrCfg['size'] as num?)?.toDouble() ?? 36.0)
+            .clamp(22.0, (h * 0.65).clamp(24.0, 72.0));
+
+        final showPass =
+            _credentialMode == CredentialMode.usernameAndPassword;
+        const passText = 'كلمة السر: 4591';
+        final dateText = DateFormat('yyyy/MM/dd').format(DateTime.now());
+
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Stack(
+              children: [
+                if (qrVisible)
+                  Align(
+                    alignment: Alignment((qrX / 50.0) - 1.0, (qrY / 50.0) - 1.0),
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: _selectedElementKey == 'qrCode'
+                          ? BoxDecoration(
+                              border: Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.7),
+                                width: 1,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                            )
+                          : null,
+                      child: QrImageView(
+                        data: 'http://login.hotspot/?user=$sampleCode',
+                        size: qrSize,
+                        padding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ),
+                positionedText('networkName', _netNameCtrl.text),
+                positionedText('printDate', dateText, maxWidthFrac: 0.35),
+                positionedText('username', 'كود: $sampleCode'),
+                if (showPass) positionedText('password', passText),
+                positionedText('price', '${_priceCtrl.text} ر.ي',
+                    maxWidthFrac: 0.4),
+                positionedText('validity', _validityCtrl.text,
+                    maxWidthFrac: 0.45),
+                if (_enableSerial)
+                  positionedText(
+                    'serialNumber',
+                    _previewSerialSample(),
+                    maxWidthFrac: 0.45,
+                  ),
+              ],
             ),
           ),
-        Positioned(
-          right: 12,
-          top: 30,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (userCfg['visible'] as bool? ?? true)
-                Text(
-                  'كود: 849201',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: userCfg['bold'] as bool? ?? true ? FontWeight.bold : FontWeight.normal,
-                    color: Color(userCfg['color'] as int? ?? 0xFF0F172A),
-                  ),
-                ),
-              if (passCfg['visible'] as bool? ?? true)
-                Text(
-                  'كلمة السر: 4591',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Color(passCfg['color'] as int? ?? 0xFF334155),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (priceCfg['visible'] as bool? ?? true)
-          Positioned(
-            right: 12,
-            bottom: 6,
-            child: Text(
-              '${_priceCtrl.text} YER',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Color(priceCfg['color'] as int? ?? 0xFF0D7A5F),
-              ),
-            ),
-          ),
-      ],
+        );
+      },
     );
   }
 
@@ -2102,27 +2487,136 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
     );
   }
 
+  Future<void> _showTabularRowDialog({TabularCardRow? existing}) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? 'صف مخصص');
+    final valueCtrl = TextEditingController(text: existing?.customValue ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'إضافة صف مخصص' : 'تعديل الصف المخصص'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'عنوان الصف (يمين)',
+                hintText: 'مثال: رقم الدعم الفني',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: valueCtrl,
+              decoration: const InputDecoration(
+                labelText: 'القيمة المعروضة (يسار)',
+                hintText: 'مثال: 777000111',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.addGreen),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حفظ', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (saved == true && mounted) {
+      final t = titleCtrl.text.trim().isEmpty ? 'صف مخصص' : titleCtrl.text.trim();
+      final v = valueCtrl.text.trim();
+      setState(() {
+        if (existing != null) {
+          existing.title = t;
+          existing.customValue = v.isEmpty ? null : v;
+        } else {
+          _tableRows.add(
+            TabularCardRow(
+              id: UniqueKey().toString(),
+              title: t,
+              type: 'customText',
+              customValue: v.isEmpty ? null : v,
+            ),
+          );
+        }
+      });
+    }
+  }
+
+  Future<void> _confirmDeleteBatch(VoucherBatchesTableData batch) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف الدفعة من السجل'),
+        content: Text('هل تريد حذف دفعة "${batch.profileName}" (${batch.quantity} كرت) من السجل المحلي؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف', style: TextStyle(color: AppColors.deleteRed)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await ref.read(vouchersControllerProvider.notifier).deleteBatch(batch.id);
+    }
+  }
+
   // =========================================================================
   // Tab 2: Batches History
   // =========================================================================
 
   Widget _buildBatchesHistoryTab(
       AsyncValue<List<VoucherBatchesTableData>> batchesAsync) {
+    final secondaryColor = Theme.of(context).textTheme.bodySmall?.color ??
+        AppColors.textSecondary;
     return batchesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('خطأ في تحميل سجل الدفعات: $e')),
       data: (batches) {
         if (batches.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.history_toggle_off_rounded,
-                    size: 64, color: AppColors.textSecondary),
-                SizedBox(height: 12),
-                Text('لا توجد دفعات كروت سابقة',
-                    style: TextStyle(fontSize: 16, color: AppColors.textSecondary)),
-              ],
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.history_toggle_off_rounded,
+                      size: 64, color: secondaryColor.withValues(alpha: 0.7)),
+                  const SizedBox(height: 12),
+                  Text('لا توجد دفعات كروت سابقة',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      )),
+                  const SizedBox(height: 6),
+                  Text(
+                    'ستظهر هنا الدفعات المرفوعة للراوتر لسهولة متابعتها.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: secondaryColor),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.addGreen,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => _mainTabController.animateTo(0),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('تصميم وتوليد دفعة'),
+                  ),
+                ],
+              ),
             ),
           );
         }
@@ -2132,11 +2626,30 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
           itemCount: batches.length,
           itemBuilder: (context, idx) {
             final b = batches[idx];
+            final sysLabel = CardSystemType.fromString(b.systemType).labelArabic;
+            String? serialText;
+            if (b.serialStart != null && b.serialEnd != null) {
+              final pad = b.serialPadding ?? 4;
+              final pref = b.serialPrefix ?? '';
+              final s1 = '$pref${b.serialStart!.toString().padLeft(pad, '0')}';
+              final s2 = '$pref${b.serialEnd!.toString().padLeft(pad, '0')}';
+              serialText = s1 == s2 ? s1 : '$s1 .. $s2';
+            }
+            void openBatchPreview() {
+              ref.read(vouchersControllerProvider.notifier).loadFromBatch(
+                    b,
+                    templateSnapshot: _buildTemplateSnapshot(),
+                    showQrCode: _showQr,
+                  );
+              context.push('/print-preview');
+            }
+
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
+                onTap: openBatchPreview,
                 leading: CircleAvatar(
-                  backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.14),
                   child: const Icon(Icons.style_rounded, color: AppColors.primary),
                 ),
                 title: Text(
@@ -2144,13 +2657,35 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 subtitle: Text(
-                  'النظام: ${b.systemType} • ${DateFormat('yyyy/MM/dd HH:mm').format(b.generatedAt)}',
+                  [
+                    'النظام: $sysLabel',
+                    if (serialText != null) 'تسلسلي: $serialText',
+                    DateFormat('yyyy/MM/dd HH:mm').format(b.generatedAt),
+                  ].join(' • '),
                   style: const TextStyle(fontSize: 11),
                 ),
-                trailing: Text(
-                  '${b.totalAmount.toStringAsFixed(0)} YER',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, color: AppColors.addGreen),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${b.totalAmount.toStringAsFixed(0)} ر.ي',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, color: AppColors.addGreen),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'معاينة وإعادة طباعة',
+                      icon: const Icon(Icons.print_rounded,
+                          size: 20, color: AppColors.primary),
+                      onPressed: openBatchPreview,
+                    ),
+                    IconButton(
+                      tooltip: 'حذف الدفعة',
+                      icon: const Icon(Icons.delete_outline,
+                          size: 20, color: AppColors.deleteRed),
+                      onPressed: () => _confirmDeleteBatch(b),
+                    ),
+                  ],
                 ),
               ),
             );

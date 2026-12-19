@@ -14,7 +14,7 @@ class UmDiagnosticScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('فاحص صحة User Manager (7 نقاط)'),
+        title: const Text('فاحص User Manager'),
         actions: [
           IconButton(
             icon: state.isRunning
@@ -49,14 +49,16 @@ class UmDiagnosticScreen extends ConsumerWidget {
                       const Icon(Icons.health_and_safety,
                           color: AppColors.cyanAccent, size: 28),
                       const SizedBox(width: 10),
-                      Text(
-                        state.isRunning
-                            ? 'جاري تشخيص سلامة User Manager...'
-                            : (state.overallSummary ?? 'فحص صحة User Manager'),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          state.isRunning
+                              ? 'جاري تشخيص سلامة User Manager...'
+                              : (state.overallSummary ?? 'فحص صحة User Manager'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -122,10 +124,10 @@ class UmDiagnosticScreen extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     item.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
-                      color: AppColors.textPrimary,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -156,8 +158,10 @@ class UmDiagnosticScreen extends ConsumerWidget {
             const Divider(height: 18),
             Text(
               item.details,
-              style:
-                  const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
             ),
             if (item.suggestedCommand != null) ...[
               const SizedBox(height: 10),

@@ -19,7 +19,7 @@ class ApDevicesScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إدارة نقاط البث (Access Points)'),
+        title: const Text('نقاط البث (الأكسسات)'),
         actions: [
           IconButton(
             icon: const Icon(Icons.wifi_find_outlined),
@@ -65,9 +65,10 @@ class ApDevicesScreen extends ConsumerWidget {
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'تحديث القائمة',
-            onPressed: () =>
-                ref.read(apNotifierProvider.notifier).loadDevices(connectionId),
+            tooltip: 'تحديث القائمة والمتصلين',
+            onPressed: () => ref
+                .read(apNotifierProvider.notifier)
+                .loadDevices(connectionId, adapter: session?.adapter),
           ),
         ],
       ),
@@ -82,7 +83,7 @@ class ApDevicesScreen extends ConsumerWidget {
           ? const Center(child: CircularProgressIndicator())
           : state.devices.isEmpty
               ? _buildEmptyState(context, ref, session)
-              : _buildDevicesList(context, ref, state.devices, connectionId),
+              : _buildDevicesList(context, ref, state, connectionId),
     );
   }
 
@@ -113,10 +114,10 @@ class ApDevicesScreen extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (session != null)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.cardBackground,
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.cyanAccent,
+                      side: const BorderSide(color: AppColors.cyanAccent),
                     ),
                     onPressed: () async {
                       await ref
@@ -153,20 +154,166 @@ class ApDevicesScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildDevicesList(BuildContext context, WidgetRef ref,
-      List<ApDevicesTableData> devices, int connectionId) {
-    return ListView.builder(
-      padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 80),
-      itemCount: devices.length,
-      itemBuilder: (context, index) {
-        final ap = devices[index];
-        return _buildApCard(context, ref, ap, connectionId);
+  Widget _buildDevicesList(
+    BuildContext context,
+    WidgetRef ref,
+    ApState state,
+    int connectionId,
+  ) {
+    final devices = state.devices;
+    final onlineCount = devices.where((d) => d.accessState == 'ok').length;
+    final assignedUsersTotal =
+        state.connectedUsersByApId.values.fold<int>(0, (a, b) => a + b);
+    final totalUsers = state.totalActiveUsers > assignedUsersTotal
+        ? state.totalActiveUsers
+        : assignedUsersTotal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 740;
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+              children: [
+                // Summary KPI Header: Total APs, Total Connected Users, Online APs
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSummaryTile(
+                        context,
+                        title: 'إجمالي الأكسسات',
+                        value: '${devices.length} جهاز',
+                        icon: Icons.cell_tower_rounded,
+                        color: AppColors.primary,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildSummaryTile(
+                        context,
+                        title: 'المتصلين بالشبكة',
+                        value: '$totalUsers مستخدم',
+                        icon: Icons.people_alt_rounded,
+                        color: AppColors.addGreen,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildSummaryTile(
+                        context,
+                        title: 'الأجهزة المتاحة',
+                        value: '$onlineCount / ${devices.length}',
+                        icon: Icons.check_circle_outline_rounded,
+                        color: const Color(0xFF0284C7),
+                        isDark: isDark,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (isWide)
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: devices.map((ap) {
+                      final cardWidth =
+                          (constraints.maxWidth.clamp(0.0, 1120.0) - 44) / 2;
+                      return SizedBox(
+                        width: cardWidth,
+                        child: _buildApCard(
+                          context,
+                          ref,
+                          ap,
+                          connectionId,
+                          connectedUsers:
+                              state.connectedUsersByApId[ap.id] ?? 0,
+                        ),
+                      );
+                    }).toList(),
+                  )
+                else
+                  ...devices.map(
+                    (ap) => _buildApCard(
+                      context,
+                      ref,
+                      ap,
+                      connectionId,
+                      connectedUsers: state.connectedUsersByApId[ap.id] ?? 0,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
       },
     );
   }
 
-  Widget _buildApCard(BuildContext context, WidgetRef ref,
-      ApDevicesTableData ap, int connectionId) {
+  Widget _buildSummaryTile(
+    BuildContext context, {
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required bool isDark,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? Colors.white12 : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildApCard(
+    BuildContext context,
+    WidgetRef ref,
+    ApDevicesTableData ap,
+    int connectionId, {
+    int connectedUsers = 0,
+  }) {
     Color statusColor;
     String statusText;
     IconData statusIcon;
@@ -219,16 +366,18 @@ class ApDevicesScreen extends ConsumerWidget {
                             fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                       const SizedBox(height: 2),
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             ap.ip,
                             style: const TextStyle(
-                                fontSize: 13,
+                                fontSize: 12.5,
                                 color: AppColors.cyanAccent,
                                 fontFamily: 'monospace'),
                           ),
-                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
@@ -274,7 +423,94 @@ class ApDevicesScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const Divider(height: 24),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.addGreen.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                        color: AppColors.addGreen.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.people_alt_rounded,
+                          size: 13, color: AppColors.addGreen),
+                      const SizedBox(width: 4),
+                      Text(
+                        'المتصلين: $connectedUsers مستخدم',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.addGreen,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                InkWell(
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: ap.ip));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('تم نسخ IP الجهاز: ${ap.ip}'),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.cyanAccent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.lan_outlined,
+                            size: 13, color: AppColors.cyanAccent),
+                        const SizedBox(width: 4),
+                        Text(
+                          'IP: ${ap.ip}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.cyanAccent,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (ap.interfaceName != null && ap.interfaceName!.isNotEmpty)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'المنفذ: ${ap.interfaceName}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const Divider(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

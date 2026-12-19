@@ -1,5 +1,6 @@
 import 'dart:isolate';
 import 'dart:math';
+import '../../../core/native/native_compute_engine.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
 
 enum VoucherCodeType {
@@ -156,6 +157,60 @@ class VoucherGeneratorEngine {
     while (possibleCombinations < quantity * 2.5 && safeTargetLength < 16) {
       safeTargetLength++;
       possibleCombinations = pow(charPool.length, safeTargetLength).toDouble();
+    }
+
+    // Fast native Rust code generation when libmikromanager_core.so is loaded
+    if (quantity >= 50) {
+      final seed = (DateTime.now().microsecondsSinceEpoch ^
+              random.nextInt(1 << 31)) &
+          0x7FFFFFFF;
+      final nativeSuffixes = NativeComputeEngine.generateUniqueCodesNative(
+        seed: seed,
+        count: quantity,
+        codeLength: safeTargetLength,
+        charset: charPool,
+      );
+      if (nativeSuffixes != null && nativeSuffixes.length == quantity) {
+        for (int i = 0; i < quantity; i++) {
+          final code = '$prefix${nativeSuffixes[i]}';
+          String password;
+          switch (effectiveMode) {
+            case CredentialMode.identical:
+              password = code;
+              break;
+            case CredentialMode.usernameOnly:
+              password = '';
+              break;
+            case CredentialMode.usernameAndPassword:
+              final StringBuffer passBuffer = StringBuffer();
+              for (int p = 0; p < passwordLength; p++) {
+                passBuffer
+                    .write(passCharPool[random.nextInt(passCharPool.length)]);
+              }
+              password = passBuffer.toString();
+              break;
+          }
+          String? serialNumber;
+          if (enableSerial) {
+            final numStr = (serialStart + i)
+                .toString()
+                .padLeft(serialPadding, '0');
+            serialNumber = '$serialPrefix$numStr';
+          }
+          vouchers.add(
+            VoucherCardData(
+              username: code,
+              password: password,
+              profile: profile,
+              price: price,
+              validity: validity,
+              networkName: networkName,
+              serialNumber: serialNumber,
+            ),
+          );
+        }
+        return vouchers;
+      }
     }
 
     int serialIndex = 0;

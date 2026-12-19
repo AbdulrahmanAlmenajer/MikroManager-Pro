@@ -1,8 +1,5 @@
-import 'dart:io';
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as p;
+import 'connection/database_connection.dart';
 import 'tables/routers_table.dart';
 import 'tables/voucher_batches_table.dart';
 import 'tables/voucher_templates_table.dart';
@@ -30,6 +27,7 @@ import 'tables/resellers_table.dart';
 import 'tables/reseller_allocations_table.dart';
 import 'tables/reseller_settlements_table.dart';
 import 'tables/card_sales_table.dart';
+import 'tables/card_daily_usage_table.dart';
 
 part 'app_database.g.dart';
 
@@ -62,14 +60,15 @@ part 'app_database.g.dart';
     ResellerAllocationsTable,
     ResellerSettlementsTable,
     CardSalesTable,
+    CardDailyUsageTable,
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(_openConnection());
+  AppDatabase() : super(openAppDatabaseConnection());
   AppDatabase.forTesting(super.connection);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration {
@@ -86,6 +85,8 @@ class AppDatabase extends _$AppDatabase {
             'CREATE INDEX IF NOT EXISTS idx_voucher_batches_router ON voucher_batches(router_id);');
         await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_checkpoints_status ON task_checkpoints_table(status);');
+        await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_card_daily_usage_conn_date ON card_daily_usage(connection_id, date);');
       },
       onCreate: (Migrator m) async {
         await m.createAll();
@@ -104,19 +105,7 @@ class AppDatabase extends _$AppDatabase {
       onUpgrade: (Migrator m, int from, int to) async {
         if (from < 2) {
           // 1. Safe backup of existing database before upgrading
-          try {
-            final dbFolder = await getApplicationDocumentsDirectory();
-            final dbFile = File(p.join(dbFolder.path, 'mikro_manager.db'));
-            if (await dbFile.exists()) {
-              final backupPath =
-                  p.join(dbFolder.path, 'mikro_manager.db.v$from.bak');
-              await dbFile.copy(backupPath);
-            }
-          } on FileSystemException catch (e) {
-            // Log but do NOT block migration -- backup failure must not break upgrade
-            assert(false,
-                'DB backup before migration failed (non-fatal): ${e.message}');
-          }
+          await backupDatabaseBeforeUpgrade(from);
 
           // 2. Create the 14 new tables introduced in v3.1
           await m.createTable(profilePricesTable);
@@ -223,15 +212,39 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(usageObservationsTable, usageObservationsTable.userIp);
           await m.addColumn(usageObservationsTable, usageObservationsTable.unitPrice);
         }
+        if (from < 7) {
+          await m.createTable(cardDailyUsageTable);
+        }
       },
     );
   }
+
+  /// Prepares the local database upon router login by purging stale/ephemeral
+  /// synced rows (old observations, stale daily usage snapshots, profile cache,
+  /// topology snapshots, and orphaned running checkpoints) for [connectionId],
+  /// while strictly preserving user-owned data (saved routers, templates,
+  /// voucher batches, PDF archive, profile prices, payments, and recorded sales).
+  Future<void> prepareAndCleanSyncTablesForLogin(int connectionId) async {
+    await transaction(() async {
+      await (delete(usageObservationsTable)
+            ..where((t) => t.connectionId.equals(connectionId)))
+          .go();
+      await (delete(cardDailyUsageTable)
+            ..where((t) => t.connectionId.equals(connectionId)))
+          .go();
+      await (delete(umProfilesCacheTable)
+            ..where((t) => t.connectionId.equals(connectionId)))
+          .go();
+      await (delete(topologySnapshotsTable)
+            ..where((t) => t.connectionId.equals(connectionId)))
+          .go();
+      await (delete(taskCheckpointsTable)
+            ..where((t) =>
+                t.connectionId.equals(connectionId) &
+                t.status.equals('running')))
+          .go();
+    });
+  }
 }
 
-LazyDatabase _openConnection() {
-  return LazyDatabase(() async {
-    final dbFolder = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dbFolder.path, 'mikro_manager.db'));
-    return NativeDatabase.createInBackground(file);
-  });
-}
+

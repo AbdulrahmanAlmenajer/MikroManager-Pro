@@ -38,25 +38,27 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
         title: const Text('إدارة الهوتس بوت (Hotspot)'),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: AppColors.cyanAccent,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          indicatorColor: AppColors.emeraldLight,
           indicatorWeight: 3,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           tabs: [
             Tab(
-              icon: const Icon(Icons.badge_outlined),
-              text: 'المستخدمون (${state.users.length})',
+              icon: const Icon(Icons.badge_outlined, size: 20),
+              text: 'الكروت (${state.users.length})',
             ),
             Tab(
-              icon: const Icon(Icons.people_alt_outlined),
+              icon: const Icon(Icons.people_alt_outlined, size: 20),
               text: 'المتصلون (${state.activeUsers.length})',
             ),
             Tab(
-              icon: const Icon(Icons.tune_outlined),
-              text: 'البروفايلات (${state.profiles.length})',
+              icon: const Icon(Icons.tune_outlined, size: 20),
+              text: 'الباقات (${state.profiles.length})',
             ),
             Tab(
-              icon: const Icon(Icons.link_outlined),
+              icon: const Icon(Icons.link_outlined, size: 20),
               text: 'ربط IP (${state.ipBindings.length})',
             ),
           ],
@@ -142,11 +144,11 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
             Icon(Icons.wifi_off_outlined,
                 size: 64, color: AppColors.danger.withValues(alpha: 0.7)),
             const SizedBox(height: 16),
-            const Text('تعذر الاتصال بخدمة الهوتس بوت',
+            Text('تعذر الاتصال بخدمة الهوتس بوت',
                 style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 18,
-                    color: AppColors.textPrimary)),
+                    color: Theme.of(context).colorScheme.onSurface)),
             const SizedBox(height: 8),
             Text(error,
                 textAlign: TextAlign.center,
@@ -183,11 +185,11 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                 size: 64,
                 color: AppColors.textSecondary.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
-            const Text('لا يوجد متصلون نشطون حالياً',
+            Text('لا يوجد متصلون نشطون حالياً',
                 style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary)),
+                    color: Theme.of(context).colorScheme.onSurface)),
           ],
         ),
       );
@@ -290,11 +292,11 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                 size: 64,
                 color: AppColors.textSecondary.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
-            const Text('لا يوجد مستخدمون مطابقون للبحث',
+            Text('لا يوجد مستخدمون مطابقون للبحث',
                 style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary)),
+                    color: Theme.of(context).colorScheme.onSurface)),
           ],
         ),
       );
@@ -380,11 +382,14 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                       const Spacer(),
                       Chip(
                         label: Text('$sharedUsers أجهزة',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: AppColors.textPrimary,
+                              color: Theme.of(context).colorScheme.onSurface,
                             )),
-                        backgroundColor: AppColors.background,
+                        backgroundColor: Theme.of(context).brightness ==
+                                Brightness.dark
+                            ? const Color(0xFF1E293B)
+                            : AppColors.background,
                       ),
                     ],
                   ),

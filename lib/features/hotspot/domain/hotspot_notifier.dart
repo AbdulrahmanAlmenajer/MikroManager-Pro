@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/session/router_session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../../core/utils/audit_logger.dart';
 import '../../routers/domain/active_router_provider.dart';
 import '../data/hotspot_repository.dart';
@@ -93,6 +95,14 @@ class HotspotNotifier extends StateNotifier<HotspotState> {
     String? limitBytesTotal,
     String? comment,
   }) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canAddVouchers) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.addCards),
+      );
+      return false;
+    }
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) return false;
@@ -117,6 +127,14 @@ class HotspotNotifier extends StateNotifier<HotspotState> {
   }
 
   Future<bool> removeUser(String id, String username) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canDeleteData) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.deleteData),
+      );
+      return false;
+    }
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) return false;
@@ -133,6 +151,14 @@ class HotspotNotifier extends StateNotifier<HotspotState> {
   }
 
   Future<bool> kickUser(String id, String username) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canModifyData) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.modifyData),
+      );
+      return false;
+    }
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) return false;

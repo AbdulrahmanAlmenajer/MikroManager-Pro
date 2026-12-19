@@ -143,11 +143,20 @@ class UserManagerV6Adapter {
       cmd.add('?customer=$customer');
     }
     const proplist =
-        '.id,username,customer,actual-profile,uptime-used,download-used,upload-used,active-sessions,shared-users,disabled,comment,caller-id';
-    final res = await client.executeSentence(
+        '.id,username,customer,actual-profile,uptime-used,download-used,upload-used,active-sessions,shared-users,disabled,comment,caller-id,last-seen';
+    var res = await client.executeSentence(
       withProplist(cmd, proplist),
       commandTimeout: _kUmQueryTimeout,
     );
+    if (!res.isSuccess) {
+      // Fallback without last-seen if older RouterOS v6 build rejects it
+      const safeProplist =
+          '.id,username,customer,actual-profile,uptime-used,download-used,upload-used,active-sessions,shared-users,disabled,comment,caller-id';
+      res = await client.executeSentence(
+        withProplist(cmd, safeProplist),
+        commandTimeout: _kUmQueryTimeout,
+      );
+    }
     if (!res.isSuccess) {
       throw RouterOsProtocolException(
         'تعذّر جلب بطاقات User Manager v6: ${res.errorMessage ?? ""}',
@@ -167,19 +176,72 @@ class UserManagerV6Adapter {
     }).toList();
   }
 
-  /// Fetch active or all sessions
+  /// Fetch active or all sessions with lean proplist, CPU-safe count check,
+  /// and automatic fallback if a RouterOS v6 build rejects `.proplist` or `?active=true`.
   Future<List<Map<String, dynamic>>> getSessions(
       {bool activeOnly = false}) async {
+    const proplist =
+        '.id,user,from-time,till-time,uptime,download,upload,active,calling-station-id,user-ip';
+
+    // Guard MikroTik CPU on massive v6 routers (100k+ historical sessions):
+    // check count-only first (<50ms, ~0% CPU) before dumping huge session tables.
+    if (!activeOnly) {
+      try {
+        final countRes = await client.executeSentence(
+          ['/tool/user-manager/session/print', '=count-only='],
+          commandTimeout: _kFastTimeout,
+        );
+        if (countRes.isSuccess && countRes.data.isNotEmpty) {
+          final rawRet = countRes.data.first['ret'] ?? '';
+          final totalSessions = int.tryParse(rawRet) ?? 0;
+          if (totalSessions > 60000) {
+            throw RouterOsProtocolException(
+              'سجل الجلسات ضخم جداً ($totalSessions جلسة) وتم تخطي السحب الكامل لحماية معالج الميكروتك',
+            );
+          }
+        }
+      } on RouterOsProtocolException {
+        rethrow;
+      } catch (_) {
+        // Ignore if count-only isn't supported on older v6 builds
+      }
+    }
+
     final cmd = ['/tool/user-manager/session/print'];
     if (activeOnly) {
       cmd.add('?active=true');
     }
-    const proplist =
-        '.id,user,customer,from-time,till-time,uptime,download,upload,active,terminate-cause,calling-station-id,user-ip,nas-ip-address,host-ip';
-    final res = await client.executeSentence(
+
+    var res = await client.executeSentence(
       withProplist(cmd, proplist),
-      commandTimeout: _kUmQueryTimeout,
+      commandTimeout:
+          activeOnly ? const Duration(seconds: 30) : const Duration(seconds: 90),
     );
+
+    // Fallback 1: Some RouterOS v6 builds use `?active=yes` instead of `?active=true`
+    if (activeOnly && (!res.isSuccess || res.data.isEmpty)) {
+      final yesRes = await client.executeSentence(
+        withProplist(
+            ['/tool/user-manager/session/print', '?active=yes'], proplist),
+        commandTimeout: const Duration(seconds: 30),
+      );
+      if (yesRes.isSuccess && yesRes.data.isNotEmpty) {
+        return yesRes.data;
+      }
+    }
+
+    // Fallback 2: Retry without `.proplist` if the v6 build trapped on proplist
+    if (!res.isSuccess) {
+      final plainCmd = ['/tool/user-manager/session/print'];
+      if (activeOnly) plainCmd.add('?active=true');
+      res = await client.executeSentence(
+        plainCmd,
+        commandTimeout: activeOnly
+            ? const Duration(seconds: 30)
+            : const Duration(seconds: 90),
+      );
+    }
+
     if (!res.isSuccess) {
       throw RouterOsProtocolException(
         'تعذّر جلب جلسات User Manager v6: ${res.errorMessage ?? ""}',

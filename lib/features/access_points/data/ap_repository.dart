@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/routeros_adapter.dart';
+import '../../../core/network/socket_transport.dart';
 import '../../../core/security/secure_storage_service.dart';
 
 class DiscoveredNeighbor {
@@ -296,30 +296,16 @@ class ApRepository {
   // =========================================================================
 
   Future<String> probeAccessState(String ip) async {
-    // Attempt HTTP port 80
-    try {
-      final s80 = await Socket.connect(ip, 80,
-          timeout: const Duration(milliseconds: 1500));
-      s80.destroy();
+    const probeTimeout = Duration(milliseconds: 1500);
+    if (await RawSocketTransport.probeTcpPort(ip, 80, probeTimeout)) {
       return 'ok';
-    } catch (_) {}
-
-    // Attempt HTTPS port 443
-    try {
-      final s443 = await Socket.connect(ip, 443,
-          timeout: const Duration(milliseconds: 1500));
-      s443.destroy();
+    }
+    if (await RawSocketTransport.probeTcpPort(ip, 443, probeTimeout)) {
       return 'ok';
-    } catch (_) {}
-
-    // Attempt RouterOS API port 8728
-    try {
-      final s8728 = await Socket.connect(ip, 8728,
-          timeout: const Duration(milliseconds: 1500));
-      s8728.destroy();
+    }
+    if (await RawSocketTransport.probeTcpPort(ip, 8728, probeTimeout)) {
       return 'ok';
-    } catch (_) {}
-
+    }
     return 'unreachable';
   }
 
@@ -332,5 +318,155 @@ class ApRepository {
         lastCheckAt: Value(DateTime.now()),
       ),
     );
+  }
+
+  /// Counts currently connected users per Access Point by correlating live
+  /// Hotspot active clients, bridge/hotspot host interfaces, wireless
+  /// registration tables, saved MAC->AP links, and /24 subnet matching.
+  Future<({Map<int, int> usersByApId, int totalActiveUsers})>
+      computeConnectedUsersPerAp({
+    required int connectionId,
+    required RouterOsAdapter adapter,
+    required List<ApDevicesTableData> devices,
+  }) async {
+    final Map<int, int> counts = {for (final d in devices) d.id: 0};
+    final activeClients = <({String id, String? ip, String? mac})>[];
+    final seenClientKeys = <String>{};
+
+    // 1. Live Hotspot active users
+    try {
+      final hsActive = await adapter.getHotspotActive();
+      for (final h in hsActive) {
+        final user = (h['user']?.toString() ?? '').trim();
+        final mac = (h['mac-address']?.toString() ?? '').trim().toUpperCase();
+        final ip = (h['address']?.toString() ?? '').trim();
+        final key = mac.isNotEmpty ? mac : (ip.isNotEmpty ? ip : user);
+        if (key.isEmpty || !seenClientKeys.add(key)) continue;
+        activeClients.add((id: key, ip: ip, mac: mac));
+      }
+    } catch (_) {}
+
+    // 2. Supplement with active User Manager sessions if not already in Hotspot active
+    try {
+      final umActive = await adapter.getUserManagerSessions(activeOnly: true);
+      for (final s in umActive) {
+        final user = (s['user']?.toString() ?? '').trim();
+        final mac =
+            (s['calling-station-id']?.toString() ?? '').trim().toUpperCase();
+        final ip = (s['user-ip']?.toString() ??
+                s['user-address']?.toString() ??
+                '')
+            .trim();
+        final key = mac.isNotEmpty ? mac : (ip.isNotEmpty ? ip : user);
+        if (key.isEmpty || !seenClientKeys.add(key)) continue;
+        activeClients.add((id: key, ip: ip, mac: mac));
+      }
+    } catch (_) {}
+
+    if (devices.isEmpty || activeClients.isEmpty) {
+      return (usersByApId: counts, totalActiveUsers: activeClients.length);
+    }
+
+    // 3. Build MAC -> router interface map from lightweight tables
+    final Map<String, String> macToIface = {};
+    try {
+      final hsHosts = await adapter.executeSentence(
+        withProplist(
+            ['/ip/hotspot/host/print'], 'mac-address,bridge-port,server'),
+        commandTimeout: const Duration(seconds: 8),
+      );
+      if (hsHosts.isSuccess) {
+        for (final r in hsHosts.data) {
+          final m = (r['mac-address'] ?? '').toUpperCase();
+          final p = r['bridge-port'] ?? '';
+          if (m.isNotEmpty && p.isNotEmpty) macToIface[m] = p;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final bridgeHosts = await adapter.executeSentence(
+        withProplist(['/interface/bridge/host/print'],
+            'mac-address,on-interface,interface'),
+        commandTimeout: const Duration(seconds: 8),
+      );
+      if (bridgeHosts.isSuccess) {
+        for (final r in bridgeHosts.data) {
+          final m = (r['mac-address'] ?? '').toUpperCase();
+          final p = r['on-interface'] ?? r['interface'] ?? '';
+          if (m.isNotEmpty && p.isNotEmpty) macToIface.putIfAbsent(m, () => p);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final wireless = await adapter.executeSentence(
+        withProplist(['/interface/wireless/registration-table/print'],
+            'mac-address,interface'),
+        commandTimeout: const Duration(seconds: 6),
+      );
+      if (wireless.isSuccess) {
+        for (final r in wireless.data) {
+          final m = (r['mac-address'] ?? '').toUpperCase();
+          final p = r['interface'] ?? '';
+          if (m.isNotEmpty && p.isNotEmpty) macToIface[m] = p;
+        }
+      }
+    } catch (_) {}
+
+    // 4. Saved MAC -> AP matches from local DB
+    final Map<String, int> savedMacToApId = {};
+    try {
+      final matches = await (_db.select(_db.userApMatchesTable)
+            ..where((t) => t.connectionId.equals(connectionId)))
+          .get();
+      for (final m in matches) {
+        if (m.apId != null && counts.containsKey(m.apId)) {
+          savedMacToApId[m.userMac.toUpperCase()] = m.apId!;
+        }
+      }
+    } catch (_) {}
+
+    // 5. Match each active client to its AP
+    for (final client in activeClients) {
+      int? matchedApId;
+      final mac = client.mac ?? '';
+      if (mac.isNotEmpty) {
+        final iface = macToIface[mac];
+        if (iface != null && iface.isNotEmpty) {
+          final ifaceAps = devices
+              .where((d) =>
+                  (d.interfaceName ?? '').toLowerCase() == iface.toLowerCase())
+              .toList();
+          if (ifaceAps.isNotEmpty) {
+            matchedApId = ifaceAps.first.id;
+          }
+        }
+        matchedApId ??= savedMacToApId[mac];
+      }
+
+      if (matchedApId == null &&
+          client.ip != null &&
+          client.ip!.isNotEmpty) {
+        final parts = client.ip!.split('.');
+        if (parts.length == 4) {
+          final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+          for (final d in devices) {
+            final apParts = d.ip.split('.');
+            if (apParts.length == 4 &&
+                '${apParts[0]}.${apParts[1]}.${apParts[2]}' == prefix) {
+              matchedApId = d.id;
+              break;
+            }
+          }
+        }
+      }
+
+      if (matchedApId != null && counts.containsKey(matchedApId)) {
+        counts[matchedApId] = (counts[matchedApId] ?? 0) + 1;
+      }
+    }
+
+    return (usersByApId: counts, totalActiveUsers: activeClients.length);
   }
 }

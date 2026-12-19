@@ -1,10 +1,11 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/utils/local_file_helper.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../data/pdf_archive_repository.dart';
 
@@ -18,7 +19,7 @@ class PdfArchiveScreen extends ConsumerWidget {
     final repo = ref.watch(pdfArchiveRepositoryProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('أرشيف ملفات PDF المولدة'),
       ),
@@ -37,28 +38,42 @@ class PdfArchiveScreen extends ConsumerWidget {
           final archives = snapshot.data ?? [];
           if (archives.isEmpty) {
             return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.folder_zip_outlined,
-                      size: 64,
-                      color: AppColors.textSecondary.withValues(alpha: 0.5)),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'أرشيف PDF فارغ حالياً',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: AppColors.textPrimary),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'عند تصدير أو طباعة دفعات الكروت يتم أرشفة ملفات PDF هنا تلقائياً لإعادة طباعتها بأي وقت',
-                    textAlign: TextAlign.center,
-                    style:
-                        TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                  ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.folder_zip_outlined,
+                        size: 64,
+                        color: AppColors.textSecondary.withValues(alpha: 0.5)),
+                    const SizedBox(height: 16),
+                    Text(
+                      'أرشيف PDF فارغ حالياً',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Theme.of(context).colorScheme.onSurface),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'عند تصدير أو طباعة دفعات الكروت يتم أرشفة ملفات PDF هنا تلقائياً لإعادة طباعتها بأي وقت',
+                      textAlign: TextAlign.center,
+                      style:
+                          TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 18),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.addGreen,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () =>
+                          context.push('/vouchers/generate?isUserManager=true'),
+                      icon: const Icon(Icons.style_rounded),
+                      label: const Text('توليد وطباعة كروت'),
+                    ),
+                  ],
+                ),
               ),
             );
           }
@@ -70,10 +85,11 @@ class PdfArchiveScreen extends ConsumerWidget {
             itemCount: archives.length,
             itemBuilder: (context, index) {
               final item = archives[index];
-              final file = File(item.filePath);
-              final exists = file.existsSync();
-              final sizeInKb =
-                  exists ? (file.lengthSync() / 1024).toStringAsFixed(1) : '0';
+              final exists = LocalFileHelper.existsSync(item.filePath);
+              final sizeInKb = exists
+                  ? (LocalFileHelper.lengthSync(item.filePath) / 1024)
+                      .toStringAsFixed(1)
+                  : '0';
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -114,7 +130,10 @@ class PdfArchiveScreen extends ConsumerWidget {
                               style: TextStyle(
                                   fontSize: 11,
                                   color: exists
-                                      ? AppColors.navyPrimary
+                                      ? (Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? AppColors.emeraldLight
+                                          : AppColors.primary)
                                       : AppColors.danger),
                             ),
                           ],
@@ -126,11 +145,15 @@ class PdfArchiveScreen extends ConsumerWidget {
                               color: AppColors.cyanAccent),
                           tooltip: 'إعادة الطباعة',
                           onPressed: () async {
-                            final bytes = await file.readAsBytes();
-                            await Printing.layoutPdf(
-                              onLayout: (_) => bytes,
-                              name: 'reprint_${item.batchId}.pdf',
+                            final bytes = await LocalFileHelper.readBytesOrNull(
+                              item.filePath,
                             );
+                            if (bytes != null) {
+                              await Printing.layoutPdf(
+                                onLayout: (_) => bytes,
+                                name: 'reprint_${item.batchId}.pdf',
+                              );
+                            }
                           },
                         ),
                       IconButton(

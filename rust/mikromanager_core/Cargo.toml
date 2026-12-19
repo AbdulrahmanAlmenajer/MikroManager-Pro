@@ -1,0 +1,16 @@
+[package]
+name = "mikromanager_core"
+version = "0.1.0"
+edition = "2021"
+description = "High-speed native Rust compute engine for MikroManager Pro (session aggregation & bulk voucher generation)"
+
+[lib]
+name = "mikromanager_core"
+crate-type = ["cdylib", "staticlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

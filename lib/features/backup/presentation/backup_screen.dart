@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../core/utils/local_file_helper.dart';
 import '../domain/backup_notifier.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
@@ -143,12 +143,16 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                         .read(backupNotifierProvider.notifier)
                                         .exportAppData(connectionId);
                                     if (res.isSuccess) {
-                                      final file = File(res.path);
-                                      if (await file.exists()) {
-                                        final bytes = await file.readAsBytes();
+                                      final bytes =
+                                          await LocalFileHelper.readBytesOrNull(
+                                        res.path,
+                                      );
+                                      if (bytes != null) {
                                         await Printing.sharePdf(
                                           bytes: bytes,
-                                          filename: file.uri.pathSegments.last,
+                                          filename: LocalFileHelper.basename(
+                                            res.path,
+                                          ),
                                         );
                                       }
                                     }
@@ -203,10 +207,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.cardBackground,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.success,
+                              side: const BorderSide(color: AppColors.success),
                             ),
                             onPressed: session == null || state.isProcessing
                                 ? null
@@ -220,10 +224,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.cardBackground,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.cyanAccent,
+                              side: const BorderSide(color: AppColors.cyanAccent),
                             ),
                             onPressed: session == null || state.isProcessing
                                 ? null
@@ -296,7 +300,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         backgroundColor: iconColor.withValues(alpha: 0.15),
                         child: Icon(icon, color: iconColor),
                       ),
-                      title: Text(log.path.split(Platform.pathSeparator).last,
+                      title: Text(LocalFileHelper.basename(log.path),
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 13)),
                       subtitle: Text(

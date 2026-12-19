@@ -26,6 +26,7 @@ class EscPosHelper {
     required String profile,
     required double price,
     String? validity,
+    String? serialNumber,
     String? footerNote,
   }) async {
     final profileGenerator = await CapabilityProfile.load();
@@ -68,6 +69,13 @@ class EscPosHelper {
     if (validity != null) {
       bytes.addAll(generator.text(
         'Validity: $validity',
+        styles: const PosStyles(align: PosAlign.center),
+      ));
+    }
+
+    if (serialNumber != null && serialNumber.trim().isNotEmpty) {
+      bytes.addAll(generator.text(
+        'SN: $serialNumber',
         styles: const PosStyles(align: PosAlign.center),
       ));
     }

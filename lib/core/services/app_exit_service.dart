@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +6,7 @@ import '../constants/app_colors.dart';
 import '../database/database_provider.dart';
 import '../session/session_controller.dart';
 import '../tasks/task_runner.dart';
+import '../utils/local_file_helper.dart';
 
 class AppExitService {
   static DateTime? _lastBackPressTime;
@@ -134,16 +135,22 @@ class AppExitService {
     } catch (_) {}
 
     try {
-      // 3. Close Drift database connection
-      final db = ref.read(databaseProvider);
-      await db.close();
+      // 3. Close Drift database connection on native exit only
+      if (!kIsWeb) {
+        final db = ref.read(databaseProvider);
+        await db.close();
+      }
     } catch (_) {}
 
     // 4. Terminate process cleanly
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (kIsWeb) {
+      return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
       await SystemNavigator.pop();
     } else {
-      exit(0);
+      LocalFileHelper.exitProcess();
     }
   }
 }

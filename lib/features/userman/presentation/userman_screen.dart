@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/session/router_session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../vouchers/domain/unified_card_model.dart';
 import '../domain/um_profile_model.dart';
 import '../domain/userman_notifier.dart';
@@ -23,7 +25,7 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _tabController.addListener(() {
       if (mounted) setState(() {});
     });
@@ -42,26 +44,35 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إدارة اليوزر منجر (User Manager)'),
+        title: const Text('إدارة اليوزر منجر'),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: AppColors.cyanAccent,
+          indicatorColor: AppColors.emeraldLight,
           indicatorWeight: 3,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             Tab(
-              icon: const Icon(Icons.people_alt_outlined),
-              text: 'المستخدمون (${state.users.length})',
+              icon: const Icon(Icons.people_alt_outlined, size: 20),
+              text: 'الكروت (${state.users.length})',
             ),
             Tab(
-              icon: const Icon(Icons.folder_special_outlined),
-              text: 'البروفايلات (${state.parsedProfiles.length})',
+              icon: const Icon(Icons.folder_special_outlined, size: 20),
+              text: 'الباقات (${state.parsedProfiles.length})',
             ),
             Tab(
-              icon: const Icon(Icons.flash_on_outlined),
-              text: 'الجلسات الحية (${state.sessions.length})',
+              icon: const Icon(Icons.flash_on_outlined, size: 20),
+              text: 'الجلسات (${state.sessions.length})',
+            ),
+            const Tab(
+              icon: Icon(Icons.print_outlined, size: 20),
+              text: 'الطباعة والتصميم',
+            ),
+            const Tab(
+              icon: Icon(Icons.analytics_outlined, size: 20),
+              text: 'التقارير',
             ),
           ],
         ),
@@ -69,7 +80,23 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
           IconButton(
             icon: const Icon(Icons.print_outlined),
             tooltip: 'توليد وطباعة كروت User Manager',
-            onPressed: () => context.push('/vouchers/generate?isUserManager=true'),
+            onPressed: () {
+              final session = ref.read(sessionControllerProvider).session;
+              if (session != null && !session.canPrintVouchers) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      RouterSession.deniedMessageFor(
+                          RouterActionPermission.printCards),
+                    ),
+                    backgroundColor: AppColors.danger,
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              context.push('/vouchers/generate?isUserManager=true');
+            },
           ),
           IconButton(
             icon: const Icon(Icons.health_and_safety_outlined),
@@ -86,23 +113,30 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
       ),
       floatingActionButton: _tabController.index == 0
           ? FloatingActionButton.extended(
-              onPressed: () => _showAddUserDialog(context, state.profiles),
+              onPressed: () {
+                final session = ref.read(sessionControllerProvider).session;
+                if (session != null && !session.canAddVouchers) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        RouterSession.deniedMessageFor(
+                            RouterActionPermission.addCards),
+                      ),
+                      backgroundColor: AppColors.danger,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                  return;
+                }
+                _showAddUserDialog(context, state.profiles);
+              },
               backgroundColor: AppColors.cyanAccent,
               icon: const Icon(Icons.person_add, color: Colors.white),
               label: const Text('إضافة مشترك',
                   style: TextStyle(
                       color: Colors.white, fontWeight: FontWeight.bold)),
             )
-          : (_tabController.index == 1
-              ? FloatingActionButton.extended(
-                  onPressed: () => context.push('/vouchers/generate?isUserManager=true'),
-                  backgroundColor: AppColors.navyPrimary,
-                  icon: const Icon(Icons.print, color: Colors.white),
-                  label: const Text('توليد كروت',
-                      style: TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
-                )
-              : null),
+          : null,
       body: state.isLoading
           ? const Center(child: CircularProgressIndicator())
           : state.errorMessage != null &&
@@ -111,8 +145,36 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
               ? _buildErrorView(state.errorMessage!)
               : Column(
                   children: [
-                    // Search & Filters bar
-                    Padding(
+                    if (state.errorMessage != null &&
+                        state.errorMessage!.isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: AppColors.warning.withValues(alpha: 0.45)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.warning_amber_rounded,
+                                size: 18, color: AppColors.warning),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                state.errorMessage!,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    // Search & Filters bar (only on Users, Profiles, Sessions tabs)
+                    if (_tabController.index <= 2)
+                      Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Row(
                         children: [
@@ -188,6 +250,8 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                           _buildUsersTab(state),
                           _buildProfilesTab(state),
                           _buildSessionsTab(state),
+                          _buildPrintAndDesignTab(context),
+                          _buildReportsTab(context),
                         ],
                       ),
                     ),
@@ -206,11 +270,11 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
             Icon(Icons.manage_accounts_outlined,
                 size: 64, color: AppColors.danger.withValues(alpha: 0.7)),
             const SizedBox(height: 16),
-            const Text('تعذر تحميل بيانات User Manager',
+            Text('تعذر تحميل بيانات User Manager',
                 style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 18,
-                    color: AppColors.textPrimary)),
+                    color: Theme.of(context).colorScheme.onSurface)),
             const SizedBox(height: 8),
             Text(error,
                 textAlign: TextAlign.center,
@@ -224,6 +288,94 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildPrintAndDesignTab(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _buildUmOperationCard(
+          context,
+          icon: Icons.add_card_rounded,
+          title: 'توليد وطباعة كروت اليوزر منجر',
+          subtitle: 'اختيار الباقة والكمية والسعر وإنشاء دفعة جديدة',
+          color: AppColors.cyanAccent,
+          onTap: () =>
+              context.push('/vouchers/generate?isUserManager=true'),
+        ),
+        _buildUmOperationCard(
+          context,
+          icon: Icons.palette_rounded,
+          title: 'مصمم وقوالب الكروت',
+          subtitle: 'تحكم بالمقاس والألوان والخطوط والحقول والمعاينة المباشرة',
+          color: const Color(0xFF8B5CF6),
+          onTap: () => context.push('/templates'),
+        ),
+        _buildUmOperationCard(
+          context,
+          icon: Icons.archive_rounded,
+          title: 'أرشيف PDF',
+          subtitle: 'إعادة فتح ومشاركة وطباعة دفعات الكروت السابقة',
+          color: AppColors.danger,
+          onTap: () => context.push('/pdf-archive'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReportsTab(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _buildUmOperationCard(
+          context,
+          icon: Icons.analytics_rounded,
+          title: 'تفاصيل استهلاك اليوزر منجر',
+          subtitle: 'التاريخ والوقت والمدة والتنزيل والرفع ونقطة البث لكل كرت',
+          color: const Color(0xFF0284C7),
+          onTap: () => context.push('/reports'),
+        ),
+        _buildUmOperationCard(
+          context,
+          icon: Icons.manage_search_rounded,
+          title: 'فحص وتشخيص الكروت',
+          subtitle: 'حالة الكرت وانتهاء الصلاحية واستهلاكه وأقفال الماك',
+          color: AppColors.success,
+          onTap: () => context.push('/card-inquiry'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUmOperationCard(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        leading: CircleAvatar(
+          backgroundColor: color.withValues(alpha: 0.14),
+          foregroundColor: color,
+          child: Icon(icon),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(subtitle),
+        ),
+        trailing: const Icon(Icons.chevron_left_rounded),
+        onTap: onTap,
       ),
     );
   }
@@ -251,10 +403,10 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                   ? 'لا توجد بطاقات مطابقة لمعايير البحث'
                   : 'لا توجد بطاقات مسجلة في User Manager',
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
             if (isSearching) ...[
@@ -390,10 +542,10 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                   : (state.diagnosticDetails ??
                       'لا توجد بروفايلات مسجلة في User Manager'),
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 16),
@@ -469,10 +621,10 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                     children: [
                       Text(
                         profile.displayName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
+                          color: Theme.of(context).colorScheme.onSurface,
                         ),
                       ),
                       if (profile.nameForUsers != null &&
@@ -536,7 +688,9 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                   icon: Icons.timer_outlined,
                   label: 'الصلاحية',
                   value: validityText,
-                  color: AppColors.navyPrimary,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppColors.emeraldLight
+                      : AppColors.primary,
                 ),
                 _buildProfileMetric(
                   icon: Icons.group_outlined,
@@ -670,10 +824,10 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                   fontSize: 10, color: AppColors.textSecondary)),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary),
+                color: Theme.of(context).colorScheme.onSurface),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -846,10 +1000,10 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                   ? 'لا توجد جلسات حية مطابقة لبحثك "$_searchQuery"'
                   : 'لا توجد جلسات نشطة حالياً في User Manager',
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
             if (isSearching) ...[

@@ -39,7 +39,7 @@ class _NetworkTopologyScreenState extends ConsumerState<NetworkTopologyScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('خريطة المشتركين ومخطط الشبكة'),
+        title: const Text('مخطط الشبكة والتوزيع'),
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: AppColors.cyanAccent,
@@ -173,8 +173,14 @@ class _NetworkTopologyScreenState extends ConsumerState<NetworkTopologyScreen>
               ),
               title: Row(
                 children: [
-                  Text(ap.name,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Flexible(
+                    child: Text(
+                      ap.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Container(
                     padding:
@@ -326,7 +332,7 @@ class _NetworkTopologyScreenState extends ConsumerState<NetworkTopologyScreen>
             children: [
               FloatingActionButton.small(
                 heroTag: 'zoom_in',
-                backgroundColor: AppColors.cardBackground,
+                backgroundColor: Theme.of(context).cardColor,
                 foregroundColor: AppColors.cyanAccent,
                 onPressed: () {
                   _transformationController.value =
@@ -337,7 +343,7 @@ class _NetworkTopologyScreenState extends ConsumerState<NetworkTopologyScreen>
               const SizedBox(height: 8),
               FloatingActionButton.small(
                 heroTag: 'zoom_out',
-                backgroundColor: AppColors.cardBackground,
+                backgroundColor: Theme.of(context).cardColor,
                 foregroundColor: AppColors.cyanAccent,
                 onPressed: () {
                   _transformationController.value =
@@ -348,7 +354,7 @@ class _NetworkTopologyScreenState extends ConsumerState<NetworkTopologyScreen>
               const SizedBox(height: 8),
               FloatingActionButton.small(
                 heroTag: 'recenter',
-                backgroundColor: AppColors.cardBackground,
+                backgroundColor: Theme.of(context).cardColor,
                 foregroundColor: AppColors.cyanAccent,
                 onPressed: () {
                   _transformationController.value = Matrix4.identity();

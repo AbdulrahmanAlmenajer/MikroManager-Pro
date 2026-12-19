@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/services/app_exit_service.dart';
+import '../../../core/session/router_session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../../core/utils/mikrotik_date_parser.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../domain/dashboard_notifier.dart';
@@ -35,11 +37,6 @@ class DashboardScreen extends ConsumerWidget {
           ),
           actions: [
             IconButton(
-              icon: const Icon(Icons.cell_tower_rounded),
-              tooltip: 'نقاط البث المكتشفة (الأكسسات)',
-              onPressed: () => context.push('/access-points'),
-            ),
-            IconButton(
               icon: const Icon(Icons.refresh_rounded),
               tooltip: 'تحديث المؤشرات',
               onPressed: () {
@@ -68,52 +65,113 @@ class DashboardScreen extends ConsumerWidget {
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                 // 1. Compact Emerald Status Card
                 _buildCompactEmeraldStatusCard(
                     context, ref, dashState, activeRouter),
                 const SizedBox(height: 14),
-
-                // 2. KPI Summary Cards 2x2
-                _buildKpiSummaryGrid(context, kpiAsync),
-                const SizedBox(height: 20),
-
-                // 3. Section Title: الخدمات
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
+                if (dashState.errorMessage != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.danger.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.grid_view_rounded,
-                            size: 20, color: AppColors.primary),
-                        SizedBox(width: 8),
-                        Text(
-                          'الخدمات والعمليات',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: AppColors.textPrimary,
+                        const Icon(Icons.error_outline,
+                            size: 18, color: AppColors.danger),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            dashState.errorMessage!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                // 2. KPI Summary Cards 2x2
+                _buildKpiSummaryGrid(context, kpiAsync),
+                const SizedBox(height: 12),
+                if (ref.watch(sessionControllerProvider).session?.isReadOnly ==
+                    true) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.lock_outline_rounded,
+                            size: 18, color: AppColors.warning),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'حساب MikroTik الحالي بصلاحية قراءة فقط (Read-Only): يمكنك عرض التقارير والمراقبة، ولا يُسمح بإضافة أو طباعة أو تعديل الكروت.',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                const SizedBox(height: 8),
+
+                // 3. Section Title: الخدمات
+                Row(
+                  children: [
+                    Icon(
+                      Icons.grid_view_rounded,
+                      size: 20,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.emeraldLight
+                          : AppColors.primary,
+                    ),
+                    const SizedBox(width: 8),
                     Text(
-                      'نقطة وصول موحدة',
+                      'الخدمات والعمليات',
                       style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textSecondary.withValues(alpha: 0.8),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
 
-                // 4. Unified 3-Column Services Grid
+                // 4. Unified Services Grid
                 _buildServicesGrid(context, ref, isTablet: isTablet),
-                const SizedBox(height: 24),
-              ],
+                const SizedBox(height: 92),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -254,14 +312,16 @@ class DashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
 
-          // Row 2: Temperature & CPU Load
+          // Row 2: Router Board Model & CPU Load
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _buildEmeraldInfoTile(
-                title: 'الحرارة',
-                value: 'طبيعية (38°C)',
-                icon: Icons.thermostat_rounded,
+                title: 'طراز الراوتر',
+                value: dashState.boardName.isNotEmpty
+                    ? dashState.boardName
+                    : 'MikroTik',
+                icon: Icons.dns_rounded,
               ),
               _buildEmeraldInfoTile(
                 title: 'المعالج (CPU)',
@@ -284,7 +344,9 @@ class DashboardScreen extends ConsumerWidget {
               ),
               _buildEmeraldInfoTile(
                 title: 'الذاكرة (RAM)',
-                value: '${dashState.freeMemory} متاح',
+                value: dashState.freeMemory.isNotEmpty
+                    ? '\u200E${dashState.freeMemory}\u200F متاح'
+                    : '-',
                 icon: Icons.storage_rounded,
                 alignEnd: true,
               ),
@@ -368,17 +430,20 @@ class DashboardScreen extends ConsumerWidget {
       children: [
         _buildKpiCard(
           context,
-          title: 'مبيعات اليوم',
-          value: '${kpi.todaySalesAmount.toStringAsFixed(0)} YER',
+          title: 'دخل اليوم',
+          value: '${kpi.todaySalesAmount.toStringAsFixed(0)} ر.ي',
+          subtitle: kpi.todayCardsCount > 0 ? '${kpi.todayCardsCount} كرت' : null,
           icon: Icons.account_balance_wallet_rounded,
           color: AppColors.addGreen,
+          onTap: () => context.go('/reports'),
         ),
         _buildKpiCard(
           context,
-          title: 'استهلاك اليوم',
-          value: MikrotikDateParser.formatDataSize(kpi.todayBytesUsed),
+          title: 'سحب اليوم',
+          value: '\u200E${MikrotikDateParser.formatDataSize(kpi.todayBytesUsed)}\u200F',
           icon: Icons.data_usage_rounded,
           color: const Color(0xFF0284C7),
+          onTap: () => context.go('/reports'),
         ),
         _buildKpiCard(
           context,
@@ -386,13 +451,15 @@ class DashboardScreen extends ConsumerWidget {
           value: '${kpi.generatedLast30Days}',
           icon: Icons.layers_rounded,
           color: const Color(0xFF6366F1),
+          onTap: () => context.push('/vouchers/generate?isUserManager=true'),
         ),
         _buildKpiCard(
           context,
-          title: 'إجمالي المبيعات المسجلة',
-          value: '${kpi.totalSalesAmount.toStringAsFixed(0)} YER',
+          title: 'إجمالي المبيعات',
+          value: '${kpi.totalSalesAmount.toStringAsFixed(0)} ر.ي',
           icon: Icons.inventory_2_outlined,
           color: const Color(0xFFD97706),
+          onTap: () => context.go('/reports'),
         ),
       ],
     );
@@ -402,71 +469,90 @@ class DashboardScreen extends ConsumerWidget {
     BuildContext context, {
     required String title,
     required String value,
+    String? subtitle,
     required IconData icon,
     required Color color,
+    VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final secondaryColor =
         theme.textTheme.bodySmall?.color ?? AppColors.textSecondary;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark ? Colors.white12 : AppColors.border,
-          width: 1,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: theme.cardColor,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark ? Colors.white12 : AppColors.border,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.02),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 20, color: color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: secondaryColor,
+                      ),
+                    ),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          color: secondaryColor,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 20, color: color),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: secondaryColor,
-                  ),
-                ),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -480,7 +566,29 @@ class DashboardScreen extends ConsumerWidget {
     WidgetRef ref, {
     required bool isTablet,
   }) {
+    final session = ref.watch(sessionControllerProvider).session;
     final tasks = [
+      _ServiceItem(
+        title: 'طباعة كروت',
+        icon: Icons.print_rounded,
+        color: AppColors.addGreen,
+        onTap: () {
+          if (session != null && !session.canPrintVouchers) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  RouterSession.deniedMessageFor(
+                      RouterActionPermission.printCards),
+                ),
+                backgroundColor: AppColors.danger,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+            return;
+          }
+          context.push('/vouchers/generate?isUserManager=true');
+        },
+      ),
       _ServiceItem(
         title: 'نظام اليوزرمنجر',
         icon: Icons.manage_accounts_rounded,
@@ -610,6 +718,8 @@ class DashboardScreen extends ConsumerWidget {
 
     showModalBottomSheet(
       context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
       backgroundColor: theme.cardColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -640,94 +750,90 @@ class DashboardScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFEEF2FF),
-                      child: Icon(Icons.swap_vert_circle_rounded,
-                          color: Color(0xFF6366F1)),
-                    ),
-                    title: const Text('حركة المنافذ والترافيك اللحظي'),
-                    subtitle: const Text('مراقبة استهلاك المنافذ وسرعات التحميل'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push('/interfaces');
-                    },
+                  const SizedBox(height: 8),
+                  _buildSheetTile(
+                    sheetCtx: ctx,
+                    parentCtx: context,
+                    icon: Icons.swap_vert_circle_rounded,
+                    color: const Color(0xFF6366F1),
+                    title: 'حركة المنافذ والترافيك اللحظي',
+                    subtitle: 'مراقبة استهلاك المنافذ وسرعات التحميل',
+                    route: '/interfaces',
                   ),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFECFDF5),
-                      child: Icon(Icons.health_and_safety_rounded,
-                          color: Color(0xFF10B981)),
-                    ),
-                    title: const Text('فاحص صحة User Manager'),
-                    subtitle: const Text('فحص منافذ RADIUS وصلاحيات المالك'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push('/um-diagnostic');
-                    },
+                  _buildSheetTile(
+                    sheetCtx: ctx,
+                    parentCtx: context,
+                    icon: Icons.health_and_safety_rounded,
+                    color: const Color(0xFF10B981),
+                    title: 'فاحص صحة User Manager',
+                    subtitle: 'فحص منافذ RADIUS وصلاحيات المالك',
+                    route: '/um-diagnostic',
                   ),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFEFF6FF),
-                      child: Icon(Icons.picture_as_pdf_rounded,
-                          color: Color(0xFF2563EB)),
-                    ),
-                    title: const Text('أرشيف كروت PDF المحفوظة'),
-                    subtitle: const Text('استعراض وإعادة طباعة ملفات الكروت السابقة'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push('/pdf-archive');
-                    },
+                  _buildSheetTile(
+                    sheetCtx: ctx,
+                    parentCtx: context,
+                    icon: Icons.picture_as_pdf_rounded,
+                    color: const Color(0xFF2563EB),
+                    title: 'أرشيف كروت PDF المحفوظة',
+                    subtitle: 'استعراض وإعادة طباعة ملفات الكروت السابقة',
+                    route: '/pdf-archive',
                   ),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFFEF3C7),
-                      child: Icon(Icons.backup_rounded, color: Color(0xFFD97706)),
-                    ),
-                    title: const Text('النسخ الاحتياطي للراوتر'),
-                    subtitle: const Text('أخذ نسخ احتياطية وتصدير ملفات الإعدادات'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push('/backup');
-                    },
+                  _buildSheetTile(
+                    sheetCtx: ctx,
+                    parentCtx: context,
+                    icon: Icons.backup_rounded,
+                    color: const Color(0xFFD97706),
+                    title: 'النسخ الاحتياطي للراوتر',
+                    subtitle: 'أخذ نسخ احتياطية وتصدير ملفات الإعدادات',
+                    route: '/backup',
                   ),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFF0FDF4),
-                      child: Icon(Icons.account_tree_rounded,
-                          color: Color(0xFF0D9488)),
-                    ),
-                    title: const Text('مخطط الشبكة التوبولوجي'),
-                    subtitle: const Text('خريطة بصرية للراوتر ونقاط الوصول والمتصلين'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push('/topology');
-                    },
+                  _buildSheetTile(
+                    sheetCtx: ctx,
+                    parentCtx: context,
+                    icon: Icons.account_tree_rounded,
+                    color: const Color(0xFF0D9488),
+                    title: 'مخطط الشبكة التوبولوجي',
+                    subtitle: 'خريطة بصرية للراوتر ونقاط الوصول والمتصلين',
+                    route: '/topology',
                   ),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFF0FDF4),
-                      child: Icon(Icons.send_rounded, color: Color(0xFF0284C7)),
-                    ),
-                    title: const Text('إشعارات وتنبيهات بوت تليجرام'),
-                    subtitle: const Text('إرسال تقارير المبيعات وانقطاعات الراوتر'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push('/telegram');
-                    },
+                  _buildSheetTile(
+                    sheetCtx: ctx,
+                    parentCtx: context,
+                    icon: Icons.send_rounded,
+                    color: const Color(0xFF0284C7),
+                    title: 'إشعارات وتنبيهات بوت تليجرام',
+                    subtitle: 'إرسال تقارير المبيعات وانقطاعات الراوتر',
+                    route: '/telegram',
                   ),
                 ],
               ),
             ),
           ),
         );
+      },
+    );
+  }
+
+  Widget _buildSheetTile({
+    required BuildContext sheetCtx,
+    required BuildContext parentCtx,
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required String route,
+  }) {
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: color.withValues(alpha: 0.14),
+        child: Icon(icon, color: color),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+      onTap: () {
+        Navigator.pop(sheetCtx);
+        parentCtx.push(route);
       },
     );
   }

@@ -12,6 +12,7 @@ class SecureStorageService {
   static const String _telegramChatIdKey = 'telegram_chat_id';
   static const String _apUserPrefix = 'ap_user_';
   static const String _apPassPrefix = 'ap_pass_';
+  static const String _routerCertificatePinPrefix = 'router_cert_pin_';
 
   // AP credentials management
   static Future<void> saveApCredentials(int apId,
@@ -47,6 +48,27 @@ class SecureStorageService {
 
   static Future<void> deleteRouterPassword(int routerId) async {
     await _storage.delete(key: '$_routerPasswordPrefix$routerId');
+  }
+
+  // Router TLS certificate pinning
+  static Future<void> saveRouterCertificatePin(
+      String host, String sha256Fingerprint) async {
+    await _storage.write(
+      key: '$_routerCertificatePinPrefix${host.trim().toLowerCase()}',
+      value: sha256Fingerprint,
+    );
+  }
+
+  static Future<String?> getRouterCertificatePin(String host) async {
+    return await _storage.read(
+      key: '$_routerCertificatePinPrefix${host.trim().toLowerCase()}',
+    );
+  }
+
+  static Future<void> deleteRouterCertificatePin(String host) async {
+    await _storage.delete(
+      key: '$_routerCertificatePinPrefix${host.trim().toLowerCase()}',
+    );
   }
 
   // Selected router

@@ -6,8 +6,11 @@ class TaskProgressState {
   final int totalStages;
   final String stageTitle;
   final String? detailText;
-  final double? progressPercent; // 0.0 to 1.0, null = indeterminate
+  final double? progressPercent; // 0.01 to 1.0, null = indeterminate
   final bool isCancelling;
+  final bool isCancelled;
+  final bool isError;
+  final bool isCompleted;
 
   const TaskProgressState({
     this.currentStage = 1,
@@ -16,6 +19,9 @@ class TaskProgressState {
     this.detailText,
     this.progressPercent,
     this.isCancelling = false,
+    this.isCancelled = false,
+    this.isError = false,
+    this.isCompleted = false,
   });
 
   TaskProgressState copyWith({
@@ -25,6 +31,9 @@ class TaskProgressState {
     String? detailText,
     double? progressPercent,
     bool? isCancelling,
+    bool? isCancelled,
+    bool? isError,
+    bool? isCompleted,
   }) {
     return TaskProgressState(
       currentStage: currentStage ?? this.currentStage,
@@ -33,6 +42,9 @@ class TaskProgressState {
       detailText: detailText ?? this.detailText,
       progressPercent: progressPercent ?? this.progressPercent,
       isCancelling: isCancelling ?? this.isCancelling,
+      isCancelled: isCancelled ?? this.isCancelled,
+      isError: isError ?? this.isError,
+      isCompleted: isCompleted ?? this.isCompleted,
     );
   }
 }
@@ -50,16 +62,27 @@ class AppTaskProgressBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final percentVal = progress.progressPercent;
-    final percentText =
-        percentVal != null ? '${(percentVal * 100).toInt()}%' : null;
+    final percentVal = progress.progressPercent?.clamp(0.0, 1.0);
+    final int? roundedPercent = percentVal != null
+        ? (progress.isCompleted
+            ? 100
+            : (percentVal * 100).round().clamp(1, 99))
+        : null;
+    final percentText = roundedPercent != null ? '$roundedPercent%' : null;
+    final accentColor = progress.isError
+        ? AppColors.danger
+        : progress.isCancelled
+            ? AppColors.warning
+            : progress.isCompleted
+                ? AppColors.addGreen
+                : AppColors.cyanAccent;
 
     return Card(
       elevation: 2,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.cyanAccent.withValues(alpha: 0.3)),
+        side: BorderSide(color: accentColor.withValues(alpha: 0.4)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -73,15 +96,21 @@ class AppTaskProgressBanner extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: AppColors.cyanAccent.withValues(alpha: 0.12),
+                    color: accentColor.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    'المرحلة ${progress.currentStage} من ${progress.totalStages}',
-                    style: const TextStyle(
+                    progress.isError
+                        ? 'فشلت العملية'
+                        : progress.isCancelled
+                            ? 'تم الإلغاء'
+                            : progress.isCompleted
+                                ? 'مكتمل'
+                                : 'المرحلة ${progress.currentStage} من ${progress.totalStages}',
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.navyPrimary,
+                      color: accentColor,
                     ),
                   ),
                 ),
@@ -99,10 +128,10 @@ class AppTaskProgressBanner extends StatelessWidget {
                 if (percentText != null)
                   Text(
                     percentText,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
-                      color: AppColors.cyanAccent,
+                      color: accentColor,
                     ),
                   ),
               ],
@@ -113,12 +142,17 @@ class AppTaskProgressBanner extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: percentVal,
                 minHeight: 6,
-                backgroundColor: Colors.grey.shade200,
-                valueColor:
-                    const AlwaysStoppedAnimation<Color>(AppColors.cyanAccent),
+                backgroundColor: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF1E293B)
+                    : Colors.grey.shade200,
+                valueColor: AlwaysStoppedAnimation<Color>(accentColor),
               ),
             ),
-            if (progress.detailText != null || onCancel != null) ...[
+            if (progress.detailText != null ||
+                (onCancel != null &&
+                    !progress.isCompleted &&
+                    !progress.isError &&
+                    !progress.isCancelled)) ...[
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -133,7 +167,10 @@ class AppTaskProgressBanner extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (onCancel != null)
+                  if (onCancel != null &&
+                      !progress.isCompleted &&
+                      !progress.isError &&
+                      !progress.isCancelled)
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.danger,

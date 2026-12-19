@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/session/router_session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../../core/tasks/task_runner.dart';
 import '../../../core/utils/audit_logger.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
@@ -78,6 +80,8 @@ class VoucherGeneratorState {
   final String? errorMessage;
   final bool isDraft; // For pre-commit preview
   final DraftBatchParams? draftParams;
+  final VoucherTemplatesTableData? previewTemplate;
+  final bool previewShowQr;
 
   const VoucherGeneratorState({
     this.currentVouchers = const [],
@@ -93,6 +97,8 @@ class VoucherGeneratorState {
     this.errorMessage,
     this.isDraft = false,
     this.draftParams,
+    this.previewTemplate,
+    this.previewShowQr = true,
   });
 
   VoucherGeneratorState copyWith({
@@ -109,6 +115,10 @@ class VoucherGeneratorState {
     String? errorMessage,
     bool? isDraft,
     DraftBatchParams? draftParams,
+    bool clearDraftParams = false,
+    VoucherTemplatesTableData? previewTemplate,
+    bool clearPreviewTemplate = false,
+    bool? previewShowQr,
   }) {
     return VoucherGeneratorState(
       currentVouchers: currentVouchers ?? this.currentVouchers,
@@ -123,7 +133,11 @@ class VoucherGeneratorState {
       message: message,
       errorMessage: errorMessage,
       isDraft: isDraft ?? this.isDraft,
-      draftParams: draftParams ?? this.draftParams,
+      draftParams: clearDraftParams ? null : (draftParams ?? this.draftParams),
+      previewTemplate: clearPreviewTemplate
+          ? null
+          : (previewTemplate ?? this.previewTemplate),
+      previewShowQr: previewShowQr ?? this.previewShowQr,
     );
   }
 }
@@ -145,14 +159,26 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     state = state.copyWith(currentVouchers: vouchers, isDraft: isDraft);
   }
 
-  void loadFromBatch(VoucherBatchesTableData batch) {
+  void loadFromBatch(
+    VoucherBatchesTableData batch, {
+    VoucherTemplatesTableData? templateSnapshot,
+    bool showQrCode = true,
+  }) {
     try {
       final List decoded = jsonDecode(batch.vouchersJson) as List;
       final vouchers = decoded
           .map((e) =>
               VoucherCardData.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      state = state.copyWith(currentVouchers: vouchers, isDraft: false);
+      state = state.copyWith(
+        currentVouchers: vouchers,
+        isDraft: false,
+        clearDraftParams: true,
+        previewTemplate: templateSnapshot,
+        clearPreviewTemplate: templateSnapshot == null,
+        previewShowQr: showQrCode,
+        errorMessage: null,
+      );
     } on FormatException catch (e) {
       state = state.copyWith(
         errorMessage: 'تعذّر قراءة بيانات الدفعة (JSON خاطئ): ${e.message}',
@@ -336,6 +362,9 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
       isGenerating: false,
       isDraft: true,
       draftParams: params,
+      previewTemplate: templateSnapshot,
+      clearPreviewTemplate: templateSnapshot == null,
+      previewShowQr: showQrCode,
       message:
           'تم إنشاء معاينة الدفعة (${vouchers.length} كرت). يمكنك المعاينة والطباعة الآن قبل الاعتماد.',
       errorMessage: null,
@@ -365,6 +394,15 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     int serialPadding = 4,
     String? notes,
   }) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (uploadToRouter && session != null && !session.canAddVouchers) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.addCards),
+      );
+      return false;
+    }
+
     _isCancelRequested = false;
     state = state.copyWith(
       isGenerating: true,
@@ -544,6 +582,15 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
   Future<bool> commitDraftBatch({
     void Function(int current, int total)? onProgress,
   }) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canAddVouchers) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.addCards),
+      );
+      return false;
+    }
+
     if (state.currentVouchers.isEmpty || !state.isDraft) {
       state = state.copyWith(errorMessage: 'لا توجد مسودة كروت جاهزة للاعتماد');
       return false;
@@ -695,7 +742,8 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
         state = state.copyWith(
           isUploading: false,
           isDraft: false,
-          draftParams: null,
+          clearDraftParams: true,
+          clearPreviewTemplate: true,
           message: 'تم اعتماد الدفعة ورفع $uploaded كرت إلى الراوتر بنجاح!',
         );
 
@@ -718,7 +766,8 @@ class VouchersNotifier extends StateNotifier<VoucherGeneratorState> {
     state = state.copyWith(
       currentVouchers: [],
       isDraft: false,
-      draftParams: null,
+      clearDraftParams: true,
+      clearPreviewTemplate: true,
       message: null,
       errorMessage: null,
     );

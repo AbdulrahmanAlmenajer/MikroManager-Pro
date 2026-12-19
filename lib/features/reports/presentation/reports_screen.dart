@@ -11,8 +11,12 @@ import '../../../core/database/app_database.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
 import '../../../core/widgets/task_progress_widget.dart';
+import '../../../core/utils/mikrotik_date_parser.dart';
 import '../data/reports_repository.dart';
 import '../domain/reports_notifier.dart';
+
+const _reportPdfNavy = PdfColor.fromInt(0xFF17365D);
+const _reportPdfPaleBlue = PdfColor.fromInt(0xFFF0F6FC);
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -47,6 +51,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     final paymentsAsync = ref.watch(paymentsListProvider);
     final auditLogsAsync = ref.watch(auditLogsProvider);
     final progressState = ref.watch(reportsProgressProvider);
+    final reportWarnings = ref.watch(reportsWarningsProvider);
 
     return PopScope(
       canPop: true,
@@ -122,12 +127,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                   ref.read(reportsCancellationTokenProvider)?.cancel();
                 },
               ),
+            if (reportWarnings.isNotEmpty)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.45)),
+                ),
+                child: Text(
+                  'التقرير جزئي: ${reportWarnings.join(' ')}',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
             Expanded(
               child: TabBarView(
                 controller: _tabController,
                 children: [
                   _buildUsageReportTab(honestReportAsync, periodReportAsync),
-                  _buildFinancialsAndPricesTab(honestReportAsync, paymentsAsync),
+                  _buildFinancialsAndPricesTab(
+                      honestReportAsync, paymentsAsync),
                   _buildAuditLogsTab(auditLogsAsync),
                 ],
               ),
@@ -146,15 +169,40 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     AsyncValue<HonestReportData> honestAsync,
     AsyncValue<PeriodUsageReport> periodAsync,
   ) {
+    final progressState = ref.watch(reportsProgressProvider);
+    final numFmt = NumberFormat('#,##0');
+
     return honestAsync.when(
-      loading: () => const Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('جاري تحليل جلسات اليوزر منجر ونقاط البث...'),
-          ],
+      loading: () => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const CircularProgressIndicator(color: AppColors.primary),
+              const SizedBox(height: 16),
+              Text(
+                progressState?.stageTitle ??
+                    'جاري تحليل جلسات اليوزر منجر ونقاط البث...',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+              if (progressState?.detailText != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  progressState!.detailText!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
       error: (e, _) => Center(
@@ -178,6 +226,29 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
         ),
       ),
       data: (honest) {
+        if (periodAsync.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.error_outline,
+                      size: 48, color: AppColors.danger),
+                  const SizedBox(height: 12),
+                  Text('تعذر معالجة بيانات الفترة: ${periodAsync.error}',
+                      textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => ref.invalidate(honestReportProvider),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('إعادة المحاولة'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
         final periodReport = periodAsync.valueOrNull;
         if (periodReport == null) {
           return const Center(child: CircularProgressIndicator());
@@ -188,6 +259,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
         final customEnd = ref.watch(reportCustomEndProvider);
         final apFilter = ref.watch(reportApFilterProvider);
         final systemFilter = ref.watch(reportSystemFilterProvider);
+        final syncMeta = ref.watch(reportsSyncMetaProvider);
 
         // Compute unfiltered list for this period to discover all available AP names in dropdown
         final allForPeriod = ReportsRepository.buildPeriodUsageReport(
@@ -201,14 +273,48 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           apFilter: null,
         );
 
-        final apNames = allForPeriod.byAccessPoint
-            .map((a) => a.apName)
-            .toSet()
-            .toList();
+        final apNames =
+            allForPeriod.byAccessPoint.map((a) => a.apName).toSet().toList();
 
-        final visibleCount = periodReport.items.length > _pageLimit
+        final profileTotals =
+            <String, ({int count, double sales, int bytes})>{};
+        for (final item in periodReport.items) {
+          final current =
+              profileTotals[item.profile] ?? (count: 0, sales: 0.0, bytes: 0);
+          profileTotals[item.profile] = (
+            count: current.count + 1,
+            sales: current.sales + item.price,
+            bytes: current.bytes + item.totalBytes,
+          );
+        }
+        final sortedProfileTotals = profileTotals.entries.toList()
+          ..sort((a, b) => b.value.sales.compareTo(a.value.sales));
+
+        final groupTimelineByMonth = periodReport.startDate == null ||
+            periodReport.endDate == null ||
+            periodReport.endDate!.difference(periodReport.startDate!).inDays >
+                62;
+        final timelineTotals = <DateTime, ({int count, double sales})>{};
+        for (final item in periodReport.items) {
+          final date = groupTimelineByMonth
+              ? DateTime(item.usedAt.year, item.usedAt.month)
+              : DateTime(item.usedAt.year, item.usedAt.month, item.usedAt.day);
+          final current = timelineTotals[date] ?? (count: 0, sales: 0.0);
+          timelineTotals[date] = (
+            count: current.count + 1,
+            sales: current.sales + item.price,
+          );
+        }
+        final sortedTimeline = timelineTotals.entries.toList()
+          ..sort((a, b) => b.key.compareTo(a.key));
+
+        final displayedItems = [
+          ...periodReport.items,
+          ...periodReport.undatedItems,
+        ];
+        final visibleCount = displayedItems.length > _pageLimit
             ? _pageLimit
-            : periodReport.items.length;
+            : displayedItems.length;
 
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
@@ -220,10 +326,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           },
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 92),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                 // Unpriced Profiles Warning Banner
                 if (honest.stock.unpricedProfiles.isNotEmpty)
                   Container(
@@ -280,7 +389,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                                   onPressed: () {
                                     _searchCtrl.clear();
                                     ref
-                                        .read(reportSearchQueryProvider.notifier)
+                                        .read(
+                                            reportSearchQueryProvider.notifier)
                                         .state = '';
                                     setState(() => _pageLimit = 50);
                                   },
@@ -337,39 +447,106 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ),
                 const SizedBox(height: 12),
 
-                // 3. Period Summary Totals (Cards Count + Total Revenue + Total GB)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatCard(
-                        'الكروت المستخدمة',
-                        '${periodReport.totalCardsUsed} كرت',
-                        _periodTitle(selectedPeriod, customStart, customEnd),
-                        Icons.confirmation_number_outlined,
-                        AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildStatCard(
-                        'إجمالي السعر',
-                        '${periodReport.totalRevenue.toStringAsFixed(0)} ر.ي',
-                        'مبيعات الفترة',
-                        Icons.payments_outlined,
+                // 3. Modern Financial & Usage Summary Cards (2x2 on phone, 4-col on desktop)
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 680;
+                    final cards = [
+                      _buildStatCard(
+                        'دخل ${_periodTitle(selectedPeriod, customStart, customEnd)}',
+                        '${numFmt.format(periodReport.totalRevenue.round())} ر.ي',
+                        'مبيعات الفترة المؤكدة',
+                        Icons.payments_rounded,
                         AppColors.addGreen,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildStatCard(
-                        'إجمالي الجيجا',
-                        periodReport.formattedTotalGb,
-                        'الاستهلاك الكلي',
+                      _buildStatCard(
+                        'السحب / الاستهلاك',
+                        '\u200E${periodReport.formattedTotalGb}\u200F',
+                        'إجمالي البيانات للفترة',
                         Icons.data_usage_rounded,
                         const Color(0xFF0284C7),
                       ),
-                    ),
-                  ],
+                      _buildStatCard(
+                        'الكروت المستخدمة',
+                        '${numFmt.format(periodReport.totalCardsUsed)} كرت',
+                        _periodTitle(selectedPeriod, customStart, customEnd),
+                        Icons.confirmation_number_rounded,
+                        AppColors.primary,
+                      ),
+                      _buildStatCard(
+                        'التحصيل المسجل',
+                        '${numFmt.format(honest.payments.totalPayments.round())} ر.ي',
+                        'الدفعات النقدية المستلمة',
+                        Icons.account_balance_wallet_rounded,
+                        const Color(0xFFD97706),
+                      ),
+                    ];
+                    return GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: isWide ? 4 : 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: isWide ? 1.55 : 1.7,
+                      children: cards,
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline_rounded,
+                          size: 16, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          [
+                            if (syncMeta != null)
+                              'المزامنة: ${numFmt.format(syncMeta.usersCount)} كرت • ${numFmt.format(syncMeta.sessionsCount)} جلسة',
+                            if (periodReport.undatedItems.isNotEmpty)
+                              'توجد ${numFmt.format(periodReport.undatedItems.length)} بطاقة بدون تاريخ جلسة من الراوتر لم تُحسب ضمن هذه الفترة'
+                            else
+                              'الأرقام محسوبة من جلسات وبيانات الراوتر الفعلية للفترة المحددة',
+                          ].join(' • '),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: theme.textTheme.bodySmall?.color ??
+                                AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (periodReport.undatedItems.isNotEmpty &&
+                          selectedPeriod != ReportPeriodFilter.all)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () {
+                            ref.read(reportPeriodProvider.notifier).state =
+                                ReportPeriodFilter.all;
+                            setState(() => _pageLimit = 50);
+                          },
+                          child: const Text(
+                            'عرض الكل',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
 
@@ -381,24 +558,128 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     color: isDark ? const Color(0xFF0F172A) : Colors.white,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: isDark
-                          ? const Color(0xFF1E293B)
-                          : AppColors.border,
+                      color:
+                          isDark ? const Color(0xFF1E293B) : AppColors.border,
                     ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
+                      _buildMiniStockBadge('جاهز بالراوتر',
+                          '${honest.stock.unusedCards}', AppColors.addGreen),
                       _buildMiniStockBadge(
-                          'جاهز بالراوتر', '${honest.stock.unusedCards}', AppColors.addGreen),
+                          'متصل نشط',
+                          '${honest.stock.activeCards}',
+                          const Color(0xFF0284C7)),
                       _buildMiniStockBadge(
-                          'متصل نشط', '${honest.stock.activeCards}', const Color(0xFF0284C7)),
-                      _buildMiniStockBadge(
-                          'منتهي', '${honest.stock.expiredCards}', AppColors.textSecondary),
+                          'منتهي',
+                          '${honest.stock.expiredCards}',
+                          AppColors.textSecondary),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
+
+                if (sortedTimeline.isNotEmpty) ...[
+                  Text(
+                    groupTimelineByMonth
+                        ? 'ملخص المبيعات الشهري'
+                        : 'ملخص المبيعات اليومي',
+                    style: TextStyle(
+                      color: isDark ? Colors.white : AppColors.navyPrimary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        for (final entry in sortedTimeline)
+                          ListTile(
+                            dense: true,
+                            leading: Icon(
+                              groupTimelineByMonth
+                                  ? Icons.calendar_view_month
+                                  : Icons.calendar_today,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                            title: Text(
+                              groupTimelineByMonth
+                                  ? DateFormat('yyyy/MM').format(entry.key)
+                                  : DateFormat('yyyy/MM/dd').format(entry.key),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text('${entry.value.count} بطاقة'),
+                            trailing: Text(
+                              '${entry.value.sales.toStringAsFixed(0)} ر.ي',
+                              style: const TextStyle(
+                                color: AppColors.addGreen,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                if (sortedProfileTotals.isNotEmpty) ...[
+                  Text(
+                    'المبيعات حسب الباقة',
+                    style: TextStyle(
+                      color: isDark ? Colors.white : AppColors.navyPrimary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < sortedProfileTotals.length; i++)
+                          ListTile(
+                            dense: true,
+                            leading: CircleAvatar(
+                              radius: 16,
+                              backgroundColor:
+                                  AppColors.primary.withValues(alpha: 0.1),
+                              child: Text(
+                                '${i + 1}',
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            title: Text(
+                              sortedProfileTotals[i].key,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(
+                              '${sortedProfileTotals[i].value.count} بطاقة • ${MikrotikDateParser.formatGigabytes(sortedProfileTotals[i].value.bytes)} بيانات مسجلة',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: Text(
+                              '${sortedProfileTotals[i].value.sales.toStringAsFixed(0)} ر.ي',
+                              style: const TextStyle(
+                                color: AppColors.addGreen,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
 
                 // 5. Breakdown by Broadcast Point (نقاط البث)
                 if (allForPeriod.byAccessPoint.isNotEmpty) ...[
@@ -502,7 +783,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                                   ),
                                 ),
                                 Text(
-                                  'الاستهلاك: ${ap.formattedGb}',
+                                  'بيانات مسجلة: ${ap.formattedGb}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -526,7 +807,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'تفاصيل الكروت المستخدمة (${periodReport.items.length})',
+                      'تفاصيل البطاقات (${displayedItems.length})',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15),
                     ),
@@ -542,7 +823,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ),
                 const SizedBox(height: 8),
 
-                if (periodReport.items.isEmpty)
+                if (displayedItems.isEmpty)
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -573,12 +854,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: visibleCount,
                     itemBuilder: (context, idx) {
-                      final item = periodReport.items[idx];
+                      final item = displayedItems[idx];
                       return _buildUsedCardTile(item, isDark);
                     },
                   ),
 
-                if (periodReport.items.length > _pageLimit)
+                if (displayedItems.length > _pageLimit)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: Center(
@@ -588,12 +869,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         },
                         icon: const Icon(Icons.expand_more),
                         label: Text(
-                          'عرض المزيد ($_pageLimit من ${periodReport.items.length})',
+                          'عرض المزيد ($_pageLimit من ${displayedItems.length})',
                         ),
                       ),
                     ),
                   ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -607,56 +890,82 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     DateTime? customStart,
     DateTime? customEnd,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final chipBg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final onSurface = theme.colorScheme.onSurface;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // System selector chips (User Manager primary, Hotspot optional)
-        Row(
-          children: [
-            _buildFilterChip(
-              label: 'يوزر منجر (الرئيسي)',
-              selected: systemFilter == 'usermanager',
-              onTap: () {
-                ref.read(reportSystemFilterProvider.notifier).state =
-                    'usermanager';
-                setState(() => _pageLimit = 50);
-              },
-            ),
-            const SizedBox(width: 6),
-            _buildFilterChip(
-              label: 'هوتسبوت',
-              selected: systemFilter == 'hotspot',
-              onTap: () {
-                ref.read(reportSystemFilterProvider.notifier).state = 'hotspot';
-                setState(() => _pageLimit = 50);
-              },
-            ),
-            const SizedBox(width: 6),
-            _buildFilterChip(
-              label: 'الكل',
-              selected: systemFilter == 'all',
-              onTap: () {
-                ref.read(reportSystemFilterProvider.notifier).state = 'all';
-                setState(() => _pageLimit = 50);
-              },
-            ),
-          ],
+        // System selector on a compact single row
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _buildFilterChip(
+                label: 'يوزر منجر (الرئيسي)',
+                selected: systemFilter == 'usermanager',
+                onTap: () {
+                  ref.read(reportSystemFilterProvider.notifier).state =
+                      'usermanager';
+                  setState(() => _pageLimit = 50);
+                },
+              ),
+              const SizedBox(width: 6),
+              _buildFilterChip(
+                label: 'هوتسبوت',
+                selected: systemFilter == 'hotspot',
+                onTap: () {
+                  ref.read(reportSystemFilterProvider.notifier).state =
+                      'hotspot';
+                  setState(() => _pageLimit = 50);
+                },
+              ),
+              const SizedBox(width: 6),
+              _buildFilterChip(
+                label: 'الكل',
+                selected: systemFilter == 'all',
+                onTap: () {
+                  ref.read(reportSystemFilterProvider.notifier).state = 'all';
+                  setState(() => _pageLimit = 50);
+                },
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 8),
 
-        // Date Period selector chips
+        // Date Period selector chips in a single clean horizontal strip
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
               _buildPeriodChip('اليوم', ReportPeriodFilter.today, selectedPeriod),
-              _buildPeriodChip('أمس', ReportPeriodFilter.yesterday, selectedPeriod),
+              const SizedBox(width: 6),
+              _buildPeriodChip(
+                  'أمس', ReportPeriodFilter.yesterday, selectedPeriod),
+              const SizedBox(width: 6),
               _buildPeriodChip(
                   'هذا الأسبوع', ReportPeriodFilter.thisWeek, selectedPeriod),
+              const SizedBox(width: 6),
               _buildPeriodChip(
                   'هذا الشهر', ReportPeriodFilter.thisMonth, selectedPeriod),
+              const SizedBox(width: 6),
+              _buildPeriodChip(
+                  'الشهر الماضي', ReportPeriodFilter.lastMonth, selectedPeriod),
+              const SizedBox(width: 6),
+              _buildPeriodChip(
+                  'هذه السنة', ReportPeriodFilter.thisYear, selectedPeriod),
+              const SizedBox(width: 6),
               ActionChip(
-                avatar: const Icon(Icons.calendar_today, size: 15),
+                avatar: Icon(
+                  Icons.calendar_today,
+                  size: 15,
+                  color: selectedPeriod == ReportPeriodFilter.customDay
+                      ? Colors.white
+                      : AppColors.primary,
+                ),
                 label: Text(
                   selectedPeriod == ReportPeriodFilter.customDay &&
                           customStart != null
@@ -664,16 +973,23 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                       : 'تحديد يوم',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight:
-                        selectedPeriod == ReportPeriodFilter.customDay
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                    color: selectedPeriod == ReportPeriodFilter.customDay
+                        ? Colors.white
+                        : onSurface,
+                    fontWeight: selectedPeriod == ReportPeriodFilter.customDay
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                   ),
                 ),
                 backgroundColor:
                     selectedPeriod == ReportPeriodFilter.customDay
-                        ? AppColors.primary.withValues(alpha: 0.16)
-                        : null,
+                        ? AppColors.primary
+                        : chipBg,
+                side: BorderSide(
+                  color: selectedPeriod == ReportPeriodFilter.customDay
+                      ? AppColors.primary
+                      : (isDark ? const Color(0xFF334155) : AppColors.border),
+                ),
                 onPressed: () async {
                   final picked = await showDatePicker(
                     context: context,
@@ -691,7 +1007,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               ),
               const SizedBox(width: 6),
               ActionChip(
-                avatar: const Icon(Icons.date_range, size: 15),
+                avatar: Icon(
+                  Icons.date_range,
+                  size: 15,
+                  color: selectedPeriod == ReportPeriodFilter.customRange
+                      ? Colors.white
+                      : AppColors.primary,
+                ),
                 label: Text(
                   selectedPeriod == ReportPeriodFilter.customRange &&
                           customStart != null &&
@@ -700,33 +1022,42 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                       : 'فترة مخصصة',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight:
-                        selectedPeriod == ReportPeriodFilter.customRange
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                    color: selectedPeriod == ReportPeriodFilter.customRange
+                        ? Colors.white
+                        : onSurface,
+                    fontWeight: selectedPeriod == ReportPeriodFilter.customRange
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                   ),
                 ),
                 backgroundColor:
                     selectedPeriod == ReportPeriodFilter.customRange
-                        ? AppColors.primary.withValues(alpha: 0.16)
-                        : null,
+                        ? AppColors.primary
+                        : chipBg,
+                side: BorderSide(
+                  color: selectedPeriod == ReportPeriodFilter.customRange
+                      ? AppColors.primary
+                      : (isDark ? const Color(0xFF334155) : AppColors.border),
+                ),
                 onPressed: () async {
                   final range = await showDateRangePicker(
                     context: context,
                     firstDate: DateTime(2022),
                     lastDate: DateTime.now().add(const Duration(days: 1)),
-                    initialDateRange: (customStart != null && customEnd != null)
-                        ? DateTimeRange(start: customStart, end: customEnd)
-                        : DateTimeRange(
-                            start:
-                                DateTime.now().subtract(const Duration(days: 7)),
-                            end: DateTime.now(),
-                          ),
+                    initialDateRange:
+                        (customStart != null && customEnd != null)
+                            ? DateTimeRange(start: customStart, end: customEnd)
+                            : DateTimeRange(
+                                start: DateTime.now()
+                                    .subtract(const Duration(days: 7)),
+                                end: DateTime.now(),
+                              ),
                   );
                   if (range != null) {
                     ref.read(reportCustomStartProvider.notifier).state =
                         range.start;
-                    ref.read(reportCustomEndProvider.notifier).state = range.end;
+                    ref.read(reportCustomEndProvider.notifier).state =
+                        range.end;
                     ref.read(reportPeriodProvider.notifier).state =
                         ReportPeriodFilter.customRange;
                     setState(() => _pageLimit = 50);
@@ -747,10 +1078,24 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     required bool selected,
     required VoidCallback onTap,
   }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      label: Text(label),
       selected: selected,
-      selectedColor: AppColors.primary.withValues(alpha: 0.2),
+      selectedColor: AppColors.primary,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      checkmarkColor: Colors.white,
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+        color: selected ? Colors.white : theme.colorScheme.onSurface,
+      ),
+      side: BorderSide(
+        color: selected
+            ? AppColors.primary
+            : (isDark ? const Color(0xFF334155) : AppColors.border),
+      ),
       onSelected: (_) => onTap(),
       visualDensity: VisualDensity.compact,
     );
@@ -759,20 +1104,31 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
   Widget _buildPeriodChip(
       String label, ReportPeriodFilter value, ReportPeriodFilter current) {
     final isSelected = value == current;
-    return Padding(
-      padding: const EdgeInsets.only(left: 6),
-      child: ChoiceChip(
-        label: Text(label, style: const TextStyle(fontSize: 12)),
-        selected: isSelected,
-        selectedColor: AppColors.primary.withValues(alpha: 0.2),
-        onSelected: (v) {
-          if (v) {
-            ref.read(reportPeriodProvider.notifier).state = value;
-            setState(() => _pageLimit = 50);
-          }
-        },
-        visualDensity: VisualDensity.compact,
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      selectedColor: AppColors.primary,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      checkmarkColor: Colors.white,
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+        color: isSelected ? Colors.white : theme.colorScheme.onSurface,
       ),
+      side: BorderSide(
+        color: isSelected
+            ? AppColors.primary
+            : (isDark ? const Color(0xFF334155) : AppColors.border),
+      ),
+      onSelected: (v) {
+        if (v) {
+          ref.read(reportPeriodProvider.notifier).state = value;
+          setState(() => _pageLimit = 50);
+        }
+      },
+      visualDensity: VisualDensity.compact,
     );
   }
 
@@ -847,7 +1203,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 1),
                               decoration: BoxDecoration(
-                                color: AppColors.addGreen.withValues(alpha: 0.15),
+                                color:
+                                    AppColors.addGreen.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: const Text(
@@ -940,6 +1297,36 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                           fontSize: 10.5, color: AppColors.textSecondary),
                     ),
                   ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF172554)
+                        : const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'تنزيل: ${MikrotikDateParser.formatDataSize(isUm ? item.bytesIn : item.bytesOut)}',
+                    style: const TextStyle(
+                        fontSize: 10.5, color: Color(0xFF2563EB)),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF3B1D0F)
+                        : const Color(0xFFFFF7ED),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'رفع: ${MikrotikDateParser.formatDataSize(isUm ? item.bytesOut : item.bytesIn)}',
+                    style: const TextStyle(
+                        fontSize: 10.5, color: Color(0xFFEA580C)),
+                  ),
+                ),
                 if (item.dateIsApproximate)
                   Container(
                     padding:
@@ -961,17 +1348,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     );
   }
 
-  String _periodTitle(
-      ReportPeriodFilter p, DateTime? start, DateTime? end) {
+  String _periodTitle(ReportPeriodFilter p, DateTime? start, DateTime? end) {
     switch (p) {
       case ReportPeriodFilter.today:
         return 'اليوم';
       case ReportPeriodFilter.yesterday:
         return 'أمس';
       case ReportPeriodFilter.thisWeek:
-        return 'آخر 7 أيام';
+        return 'هذا الأسبوع';
       case ReportPeriodFilter.thisMonth:
         return 'هذا الشهر';
+      case ReportPeriodFilter.lastMonth:
+        return 'الشهر الماضي';
+      case ReportPeriodFilter.thisYear:
+        return 'هذه السنة';
       case ReportPeriodFilter.customDay:
         return start != null
             ? DateFormat('yyyy/MM/dd').format(start)
@@ -1002,21 +1392,29 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
         final unpriced = report.stock.unpricedProfiles;
         final allProfiles = {...prices.keys, ...unpriced}.toList()..sort();
 
-        return Scaffold(
-          floatingActionButton: FloatingActionButton.extended(
-            backgroundColor: AppColors.addGreen,
-            foregroundColor: Colors.white,
-            onPressed: () => _showAddPaymentDialog(context),
-            icon: const Icon(Icons.add),
-            label: const Text('تسجيل تحصيل'),
-          ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 84),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Financial Reconciliation
-                Card(
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Quick Add Payment Action Button (no inner FAB collision with bottom nav)
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.addGreen,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () => _showAddPaymentDialog(context),
+                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  label: const Text('تسجيل تحصيل مالي جديد',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              // Financial Reconciliation
+              Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Row(
@@ -1119,8 +1517,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                           ),
                         ),
                         trailing: OutlinedButton(
-                          onPressed: () =>
-                              _showEditPriceDialog(context, profile, price ?? 0.0),
+                          onPressed: () => _showEditPriceDialog(
+                              context, profile, price ?? 0.0),
                           child: Text(isUnpriced ? 'تسعير' : 'تعديل'),
                         ),
                       ),
@@ -1134,7 +1532,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ),
                 const SizedBox(height: 8),
                 paymentsAsync.when(
-                  loading: () => const Center(child: CircularProgressIndicator()),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
                   error: (e, _) => Text('خطأ: $e'),
                   data: (list) {
                     if (list.isEmpty) {
@@ -1156,8 +1555,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                               margin: const EdgeInsets.only(bottom: 8),
                               child: ListTile(
                                 leading: CircleAvatar(
-                                  backgroundColor:
-                                      AppColors.addGreen.withValues(alpha: 0.15),
+                                  backgroundColor: AppColors.addGreen
+                                      .withValues(alpha: 0.15),
                                   child: const Icon(Icons.monetization_on,
                                       color: AppColors.addGreen),
                                 ),
@@ -1188,8 +1587,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ),
               ],
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -1198,7 +1596,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
   // Tab 3: Audit Logs
   // =========================================================================
 
-  Widget _buildAuditLogsTab(AsyncValue<List<AuditLogsTableData>> auditLogsAsync) {
+  Widget _buildAuditLogsTab(
+      AsyncValue<List<AuditLogsTableData>> auditLogsAsync) {
     return auditLogsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('خطأ في تحميل سجل العمليات: $e')),
@@ -1464,94 +1863,242 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
       ref.read(reportCustomStartProvider),
       ref.read(reportCustomEndProvider),
     );
+    final profileTotals = <String, ({int count, double sales, int bytes})>{};
+    for (final item in report.items) {
+      final current =
+          profileTotals[item.profile] ?? (count: 0, sales: 0.0, bytes: 0);
+      profileTotals[item.profile] = (
+        count: current.count + 1,
+        sales: current.sales + item.price,
+        bytes: current.bytes + item.totalBytes,
+      );
+    }
+    final sortedProfiles = profileTotals.entries.toList()
+      ..sort((a, b) => b.value.sales.compareTo(a.value.sales));
+    final groupByMonth = report.startDate == null ||
+        report.endDate == null ||
+        report.endDate!.difference(report.startDate!).inDays > 62;
+    final dailyTotals = <DateTime, ({int count, double sales})>{};
+    for (final item in report.items) {
+      final date = groupByMonth
+          ? DateTime(item.usedAt.year, item.usedAt.month)
+          : DateTime(item.usedAt.year, item.usedAt.month, item.usedAt.day);
+      final current = dailyTotals[date] ?? (count: 0, sales: 0.0);
+      dailyTotals[date] = (
+        count: current.count + 1,
+        sales: current.sales + item.price,
+      );
+    }
+    final sortedDays = dailyTotals.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
 
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
+        margin: const pw.EdgeInsets.fromLTRB(28, 26, 28, 30),
         textDirection: pw.TextDirection.rtl,
         build: (pw.Context ctx) {
           return [
-            pw.Header(
-              level: 0,
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            pw.Container(
+              padding: const pw.EdgeInsets.all(16),
+              decoration: pw.BoxDecoration(
+                color: _reportPdfNavy,
+                borderRadius: pw.BorderRadius.circular(10),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
-                  pw.Text(
-                    'تقرير مبيعات واستخدام الكروت ($periodLabel)',
-                    style: const pw.TextStyle(
-                        fontSize: 16, fontWeight: pw.FontWeight.bold),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('تقرير مبيعات واستهلاك الشبكة',
+                          style: const pw.TextStyle(
+                              color: PdfColors.white,
+                              fontSize: 17,
+                              fontWeight: pw.FontWeight.bold)),
+                      pw.Text(periodLabel,
+                          style: const pw.TextStyle(
+                              color: PdfColors.white, fontSize: 10)),
+                    ],
                   ),
+                  pw.SizedBox(height: 6),
                   pw.Text(
-                    DateFormat('yyyy/MM/dd HH:mm').format(DateTime.now()),
-                    style: const pw.TextStyle(fontSize: 10),
+                    '${report.startDate == null ? 'من البداية' : DateFormat('yyyy/MM/dd').format(report.startDate!)} — ${report.endDate == null ? 'حتى الآن' : DateFormat('yyyy/MM/dd').format(report.endDate!)}',
+                    style: const pw.TextStyle(
+                        color: PdfColors.white, fontSize: 10),
                   ),
                 ],
               ),
             ),
-            pw.SizedBox(height: 8),
+            pw.SizedBox(height: 12),
             pw.Container(
-              padding: const pw.EdgeInsets.all(10),
+              padding:
+                  const pw.EdgeInsets.symmetric(vertical: 12, horizontal: 8),
               decoration: pw.BoxDecoration(
-                color: PdfColors.grey100,
-                borderRadius: pw.BorderRadius.circular(6),
+                color: _reportPdfPaleBlue,
+                borderRadius: pw.BorderRadius.circular(8),
               ),
               child: pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
                 children: [
-                  pw.Text('عدد الكروت: ${report.totalCardsUsed}',
-                      style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  pw.Text(
-                      'إجمالي السعر: ${report.totalRevenue.toStringAsFixed(0)} ر.ي',
-                      style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  pw.Text('إجمالي الجيجا: ${report.formattedTotalGb}',
-                      style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                  _pdfMetric('البطاقات المستخدمة', '${report.totalCardsUsed}'),
+                  _pdfMetric('المبيعات التقديرية',
+                      '${report.totalRevenue.toStringAsFixed(0)} ر.ي'),
+                  _pdfMetric('البيانات المسجلة', report.formattedTotalGb),
                 ],
               ),
             ),
-            if (report.byAccessPoint.isNotEmpty) ...[
-              pw.SizedBox(height: 12),
-              pw.Text('ملخص نقاط البث:',
-                  style: const pw.TextStyle(
-                      fontSize: 12, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 4),
+            pw.SizedBox(height: 16),
+            pw.Text('المبيعات والاستهلاك حسب الباقة',
+                style: const pw.TextStyle(
+                    color: _reportPdfNavy,
+                    fontSize: 13,
+                    fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            if (sortedProfiles.isEmpty)
+              pw.Text('لا توجد بيانات استخدام لهذه الفترة.')
+            else
               pw.TableHelper.fromTextArray(
-                headers: ['الجيجا', 'إجمالي السعر', 'عدد الكروت', 'نقطة البث'],
-                data: report.byAccessPoint
-                    .map((a) => [
-                          a.formattedGb,
-                          '${a.totalSales.toStringAsFixed(0)} ر.ي',
-                          '${a.cardsCount}',
-                          a.apName,
+                headers: [
+                  'الباقة',
+                  'عدد البطاقات',
+                  'المبيعات التقديرية',
+                  'الاستهلاك'
+                ],
+                data: sortedProfiles
+                    .map((entry) => [
+                          entry.key,
+                          '${entry.value.count}',
+                          '${entry.value.sales.toStringAsFixed(0)} ر.ي',
+                          MikrotikDateParser.formatGigabytes(entry.value.bytes),
                         ])
                     .toList(),
+                headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
+                headerStyle: const pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 9),
+                cellStyle: const pw.TextStyle(fontSize: 9),
+                cellAlignment: pw.Alignment.center,
+                oddRowDecoration:
+                    const pw.BoxDecoration(color: _reportPdfPaleBlue),
+              ),
+            if (report.byAccessPoint.isNotEmpty) ...[
+              pw.SizedBox(height: 16),
+              pw.Text('التفصيل حسب نقطة البث',
+                  style: const pw.TextStyle(
+                      color: _reportPdfNavy,
+                      fontSize: 13,
+                      fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 6),
+              pw.TableHelper.fromTextArray(
+                headers: ['نقطة البث', 'عدد البطاقات', 'المبيعات', 'الاستهلاك'],
+                data: report.byAccessPoint
+                    .map((a) => [
+                          a.apName,
+                          '${a.cardsCount}',
+                          '${a.totalSales.toStringAsFixed(0)} ر.ي',
+                          a.formattedGb,
+                        ])
+                    .toList(),
+                headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
+                headerStyle: const pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 9),
+                cellStyle: const pw.TextStyle(fontSize: 9),
+                cellAlignment: pw.Alignment.center,
+                oddRowDecoration:
+                    const pw.BoxDecoration(color: _reportPdfPaleBlue),
               ),
             ],
-            pw.SizedBox(height: 14),
-            pw.Text('تفاصيل الكروت المستخدمة:',
-                style:
-                    const pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 16),
+            pw.Text(
+                groupByMonth
+                    ? 'الملخص الشهري حسب تاريخ أول رصد'
+                    : 'الملخص اليومي حسب تاريخ أول رصد',
+                style: const pw.TextStyle(
+                    color: _reportPdfNavy,
+                    fontSize: 13,
+                    fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            if (sortedDays.isEmpty)
+              pw.Text('لا توجد بيانات مرصودة خلال هذه الفترة.')
+            else
+              pw.TableHelper.fromTextArray(
+                headers: [
+                  groupByMonth ? 'الشهر' : 'التاريخ',
+                  'البطاقات التي بدأ رصدها',
+                  'المبيعات التقديرية',
+                ],
+                data: sortedDays
+                    .map((entry) => [
+                          groupByMonth
+                              ? DateFormat('yyyy/MM').format(entry.key)
+                              : DateFormat('yyyy/MM/dd').format(entry.key),
+                          '${entry.value.count}',
+                          '${entry.value.sales.toStringAsFixed(0)} ر.ي',
+                        ])
+                    .toList(),
+                headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
+                headerStyle: const pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 9),
+                cellStyle: const pw.TextStyle(fontSize: 9),
+                cellAlignment: pw.Alignment.center,
+                oddRowDecoration:
+                    const pw.BoxDecoration(color: _reportPdfPaleBlue),
+              ),
+            pw.SizedBox(height: 8),
+            pw.Text(
+              'تفاصيل كروت اليوزر منجر',
+              style: const pw.TextStyle(
+                  color: _reportPdfNavy,
+                  fontSize: 13,
+                  fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
             pw.TableHelper.fromTextArray(
               headers: [
-                'السعر',
-                'الاستهلاك',
-                'نقطة البث',
-                'تاريخ الاستخدام',
-                'الباقة',
                 'الكرت',
+                'البروفايل',
+                'التاريخ',
+                'المدة',
+                'تنزيل',
+                'رفع',
+                'الإجمالي',
+                'نقطة البث',
+                'الحالة',
               ],
-              data: report.items
-                  .take(600)
-                  .map((i) => [
-                        i.price.toStringAsFixed(0),
-                        i.formattedGb,
-                        i.apName,
-                        DateFormat('MM/dd HH:mm').format(i.usedAt),
-                        i.profile,
-                        i.cardName,
-                      ])
-                  .toList(),
+              data: [
+                ...report.items,
+                ...report.undatedItems,
+              ].take(200).map((item) => [
+                    item.cardName,
+                    item.profile,
+                    DateFormat('yyyy/MM/dd HH:mm').format(item.usedAt),
+                    item.uptimeText ?? '-',
+                    MikrotikDateParser.formatDataSize(item.bytesOut),
+                    MikrotikDateParser.formatDataSize(item.bytesIn),
+                    item.formattedGb,
+                    item.apName,
+                    item.isCurrentlyActive ? 'متصل' : 'غير متصل',
+                  ]).toList(),
+              headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
+              headerStyle: const pw.TextStyle(
+                  color: PdfColors.white,
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 8),
+              cellStyle: const pw.TextStyle(fontSize: 7),
+              cellAlignment: pw.Alignment.center,
+              oddRowDecoration:
+                  const pw.BoxDecoration(color: _reportPdfPaleBlue),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Text(
+              'تنبيه: البيانات المسجلة هي عدادات الاستخدام التراكمية الحالية للبطاقات المرصودة، وليست قياساً يومياً مستقلاً. استُبعد ${report.undatedItems.length} بطاقة من إجماليات الفترة لعدم توفر تاريخ استخدام دقيق. تفاصيل جميع البطاقات متاحة في ملف CSV.',
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
             ),
           ];
         },
@@ -1564,21 +2111,61 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     );
   }
 
+  pw.Widget _pdfMetric(String label, String value) => pw.Column(
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          pw.Text(label,
+              style: const pw.TextStyle(fontSize: 9, color: _reportPdfNavy)),
+          pw.SizedBox(height: 4),
+          pw.Text(value,
+              style: const pw.TextStyle(
+                  fontSize: 13,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _reportPdfNavy)),
+        ],
+      );
+
   Future<void> _exportFilteredCsvReport(
       BuildContext context, PeriodUsageReport report) async {
     final buffer = StringBuffer();
     buffer.writeln(
-        'Username,System,Profile,AccessPoint,UsedAt,TotalBytes,FormattedData,Price');
-    for (final i in report.items) {
-      buffer.writeln(
-        '${i.cardName},${i.cardType},${i.profile},"${i.apName}",${i.usedAt.toIso8601String()},${i.totalBytes},"${i.formattedGb}",${i.price.toStringAsFixed(0)}',
-      );
+        'Username,System,Profile,AccessPoint,UsedAt,DateIsApproximate,DownloadedBytes,UploadedBytes,TotalBytes,FormattedData,Uptime,MAC,IP,IsActive,Price');
+    for (final i in [...report.items, ...report.undatedItems]) {
+      final row = [
+        i.cardName,
+        i.cardType,
+        i.profile,
+        i.apName,
+        i.usedAt.toIso8601String(),
+        i.dateIsApproximate ? 'true' : 'false',
+        '${i.bytesOut}',
+        '${i.bytesIn}',
+        '${i.totalBytes}',
+        i.formattedGb,
+        i.uptimeText ?? '',
+        i.userMac ?? '',
+        i.userIp ?? '',
+        i.isCurrentlyActive ? 'true' : 'false',
+        i.price.toStringAsFixed(0),
+      ].map(_csvCell).join(',');
+      buffer.writeln(row);
     }
-    buffer.writeln(
-        'TOTAL,${report.totalCardsUsed},,,,${report.totalBytesUsed},"${report.formattedTotalGb}",${report.totalRevenue.toStringAsFixed(0)}');
+    buffer.writeln([
+      'TOTAL',
+      '${report.totalCardsUsed}',
+      '',
+      '',
+      '',
+      '',
+      '${report.totalBytesUsed}',
+      report.formattedTotalGb,
+      report.totalRevenue.toStringAsFixed(0),
+    ].map(_csvCell).join(','));
 
     final bytes = Uint8List.fromList(utf8.encode(buffer.toString()));
     await Printing.sharePdf(
         bytes: bytes, filename: 'mikromanager_usage_report.csv');
   }
+
+  String _csvCell(String value) => '"${value.replaceAll('"', '""')}"';
 }

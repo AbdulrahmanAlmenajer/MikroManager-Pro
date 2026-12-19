@@ -11,9 +11,6 @@ import '../../features/userman/data/user_manager_v7_adapter.dart';
 /// Short timeout for login, /system/resource, and small single-row commands.
 const _kLoginTimeout = Duration(seconds: 10);
 
-/// Long timeout for large User Manager tables (1 000–20 000+ cards).
-const _kUmTableTimeout = Duration(seconds: 60);
-
 // ---------------------------------------------------------------------------
 // .proplist helper
 // ---------------------------------------------------------------------------
@@ -27,6 +24,7 @@ abstract class RouterOsAdapter {
   void disconnect();
   bool get isConnected;
   bool get isV7;
+  String? get certificateSha256;
   Future<RouterOsResponse> executeSentence(
     List<String> words, {
     Duration? commandTimeout,
@@ -85,6 +83,8 @@ abstract class RouterOsAdapter {
     required String username,
     required String password,
     bool useSsl = false,
+    bool acceptSelfSigned = false,
+    String? pinnedSha256,
     bool useRest = false,
   }) {
     if (useRest) {
@@ -94,6 +94,8 @@ abstract class RouterOsAdapter {
         username: username,
         password: password,
         useSsl: useSsl,
+        acceptSelfSigned: acceptSelfSigned,
+        pinnedSha256: pinnedSha256,
       );
     } else {
       return RouterOsBinaryAdapter(
@@ -102,6 +104,8 @@ abstract class RouterOsAdapter {
         username: username,
         password: password,
         useSsl: useSsl,
+        acceptSelfSigned: acceptSelfSigned,
+        pinnedSha256: pinnedSha256,
       );
     }
   }
@@ -128,16 +132,23 @@ class RouterOsBinaryAdapter implements RouterOsAdapter {
     required String username,
     required String password,
     bool useSsl = false,
+    bool acceptSelfSigned = false,
+    String? pinnedSha256,
   }) : _client = RouterOsSocketClient(
           host: host,
           port: port,
           username: username,
           password: password,
           useSsl: useSsl,
+          acceptSelfSigned: acceptSelfSigned,
+          pinnedSha256: pinnedSha256,
         );
 
   @override
   bool get isConnected => _client.isConnected;
+
+  @override
+  String? get certificateSha256 => _client.certificateSha256;
 
   @override
   Future<bool> connect() async {
@@ -342,100 +353,36 @@ class RouterOsBinaryAdapter implements RouterOsAdapter {
 
   @override
   Future<List<Map<String, dynamic>>> getUserManagerUsers() async {
-    // Minimal proplist: only fields the UI actually uses
-    const v7Proplist =
-        '.id,name,password,group,shared-users,caller-id,disabled,comment';
-    const v6Proplist =
-        '.id,username,customer,actual-profile,uptime-used,download-used,upload-used,active-sessions,shared-users,disabled,comment,caller-id';
-
     if (_isV7) {
-      final res = await _client.executeSentence(
-        withProplist(['/user-manager/user/print'], v7Proplist),
-        commandTimeout: _kUmTableTimeout,
-      );
-      if (res.isSuccess) return res.data;
-      // Fall through to v6 if v7 path trapped
-    }
-
-    // v6 path
-    final res = await _client.executeSentence(
-      withProplist(['/tool/user-manager/user/print'], v6Proplist),
-      commandTimeout: _kUmTableTimeout,
-    );
-    if (!res.isSuccess) {
-      throw RouterOsProtocolException(
-        'تعذّر جلب مستخدمي User Manager: ${res.errorMessage ?? "خطأ غير معروف"}',
-      );
-    }
-    // Normalise v6 `username` → `name` so the UI reads one field
-    return res.data.map((row) {
-      if (!row.containsKey('name') && row.containsKey('username')) {
-        return {...row, 'name': row['username']!};
+      try {
+        return await umV7.getUsers();
+      } on RouterOsProtocolException {
+        // Fall through to v6 if v7 path trapped on hybrid/misdetected router
       }
-      return row;
-    }).toList();
+    }
+    return await umV6.getUsers();
   }
 
   @override
   Future<List<Map<String, dynamic>>> getUserManagerProfiles() async {
-    const v7Proplist =
-        '.id,name,name-for-users,price,validity,starts-when,override-shared-users';
-    const v6Proplist = '.id,name,owner,validity,price,shared-users';
-
     if (_isV7) {
-      final res = await _client.executeSentence(
-        withProplist(['/user-manager/profile/print'], v7Proplist),
-        commandTimeout: _kUmTableTimeout,
-      );
-      if (res.isSuccess) return res.data;
-      throw RouterOsProtocolException(
-        'تعذّر جلب بروفايلات User Manager v7: ${res.errorMessage ?? "تأكد من تفعيل حزمة user-manager وصلاحيات المستخدم"}',
-      );
+      return await umV7.getProfiles();
     }
-
-    final res = await _client.executeSentence(
-      withProplist(['/tool/user-manager/profile/print'], v6Proplist),
-      commandTimeout: _kUmTableTimeout,
-    );
-    if (!res.isSuccess) {
-      throw RouterOsProtocolException(
-        'تعذّر جلب بروفايلات User Manager v6: ${res.errorMessage ?? "تأكد من تثبيت وتفعيل حزمة user-manager"}',
-      );
-    }
-    return res.data;
+    return await umV6.getProfiles();
   }
 
   @override
   Future<List<Map<String, dynamic>>> getUserManagerSessions({
     bool activeOnly = false,
   }) async {
-    const v7Proplist =
-        '.id,user,started,ended,active,uptime,download,upload,status,terminate-cause,calling-station-id,user-address,nas-ip-address';
-    const v6Proplist =
-        '.id,user,customer,from-time,till-time,uptime,download,upload,active,terminate-cause,calling-station-id,user-ip,nas-ip-address,host-ip';
-
-    final filterWords = activeOnly ? ['?active=true'] : const <String>[];
-
     if (_isV7) {
-      final res = await _client.executeSentence(
-        withProplist(
-            ['/user-manager/session/print', ...filterWords], v7Proplist),
-        commandTimeout: _kUmTableTimeout,
-      );
-      if (res.isSuccess) return res.data;
+      try {
+        return await umV7.getSessions(activeOnly: activeOnly);
+      } on RouterOsProtocolException {
+        // Fall through to v6 path if v7 path trapped
+      }
     }
-
-    final res = await _client.executeSentence(
-      withProplist(
-          ['/tool/user-manager/session/print', ...filterWords], v6Proplist),
-      commandTimeout: _kUmTableTimeout,
-    );
-    if (!res.isSuccess) {
-      throw RouterOsProtocolException(
-        'تعذّر جلب جلسات User Manager: ${res.errorMessage ?? "خطأ غير معروف"}',
-      );
-    }
-    return res.data;
+    return await umV6.getSessions(activeOnly: activeOnly);
   }
 
   @override
@@ -564,16 +511,23 @@ class RouterOsRestAdapter implements RouterOsAdapter {
     required String username,
     required String password,
     bool useSsl = false,
+    bool acceptSelfSigned = false,
+    String? pinnedSha256,
   }) : _client = RouterOsRestClient(
           host: host,
           port: port,
           username: username,
           password: password,
           useSsl: useSsl,
+          acceptSelfSigned: acceptSelfSigned,
+          pinnedSha256: pinnedSha256,
         );
 
   @override
   bool get isConnected => _connected;
+
+  @override
+  String? get certificateSha256 => _client.certificateSha256;
 
   @override
   bool get isV7 => true;

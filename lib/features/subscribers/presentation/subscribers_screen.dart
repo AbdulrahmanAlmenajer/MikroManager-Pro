@@ -43,7 +43,7 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
     final items = state.filteredList;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('إدارة المشتركين'),
         actions: [
@@ -60,16 +60,15 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
+          isScrollable: false,
           labelColor: Colors.white,
           unselectedLabelColor: const Color(0xFF94A3B8),
-          indicatorColor: AppColors.cyanAccent,
+          indicatorColor: AppColors.emeraldLight,
           indicatorWeight: 3,
           tabs: const [
-            Tab(icon: Icon(Icons.wifi), text: 'الهوتسبوت (Hotspot)'),
-            Tab(icon: Icon(Icons.manage_accounts), text: 'يوزر منجر (UM)'),
-            Tab(icon: Icon(Icons.cable), text: 'اشتراكات PPPoE'),
+            Tab(icon: Icon(Icons.wifi, size: 20), text: 'الهوتسبوت'),
+            Tab(icon: Icon(Icons.manage_accounts, size: 20), text: 'يوزر منجر'),
+            Tab(icon: Icon(Icons.cable, size: 20), text: 'PPPoE'),
           ],
         ),
       ),
@@ -78,7 +77,7 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
           // Search and Filters Bar
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: Colors.white,
+            color: Theme.of(context).cardColor,
             child: Column(
               children: [
                 // Search Input
@@ -165,15 +164,22 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
     SubscribersNotifier notifier,
   ) {
     final isSelected = state.statusFilter == filterValue;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return ChoiceChip(
       label: Text(label),
       selected: isSelected,
-      selectedColor: AppColors.cyanAccent,
-      backgroundColor: Colors.white,
-      side: const BorderSide(color: AppColors.border),
+      selectedColor: AppColors.primary,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      checkmarkColor: Colors.white,
+      side: BorderSide(
+        color: isSelected
+            ? AppColors.primary
+            : (isDark ? const Color(0xFF334155) : AppColors.border),
+      ),
       labelStyle: TextStyle(
-        fontSize: 11,
-        color: isSelected ? Colors.white : AppColors.textPrimary,
+        fontSize: 11.5,
+        color: isSelected ? Colors.white : theme.colorScheme.onSurface,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
       ),
       onSelected: (selected) {
@@ -189,6 +195,7 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
     SubscriberModel sub,
     SubscribersNotifier notifier,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -201,7 +208,7 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
                   ? AppColors.success.withValues(alpha: 0.15)
                   : (sub.isDisabled
                       ? AppColors.danger.withValues(alpha: 0.15)
-                      : AppColors.surface),
+                      : AppColors.primary.withValues(alpha: 0.14)),
               child: Icon(
                 sub.type == SubscriberType.pppoe
                     ? Icons.cable
@@ -212,7 +219,9 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
                     ? AppColors.success
                     : (sub.isDisabled
                         ? AppColors.danger
-                        : AppColors.navyPrimary),
+                        : (isDark
+                            ? AppColors.emeraldLight
+                            : AppColors.primary)),
               ),
             ),
             if (sub.isActive)
@@ -225,7 +234,10 @@ class _SubscribersScreenState extends ConsumerState<SubscribersScreen>
                   decoration: BoxDecoration(
                     color: AppColors.success,
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
+                    border: Border.all(
+                      color: Theme.of(context).cardColor,
+                      width: 2,
+                    ),
                   ),
                 ),
               ),

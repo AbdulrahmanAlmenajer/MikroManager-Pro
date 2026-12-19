@@ -1,11 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/routeros_adapter.dart';
+import '../../../core/utils/local_file_helper.dart';
 
 class BackupResult {
   final bool isSuccess;
@@ -32,12 +30,6 @@ class BackupRepository {
 
   Future<BackupResult> exportAppDataBackup(int connectionId) async {
     try {
-      final docsDir = await getApplicationDocumentsDirectory();
-      final backupDir = Directory(p.join(docsDir.path, 'backups'));
-      if (!await backupDir.exists()) {
-        await backupDir.create(recursive: true);
-      }
-
       // 1. Gather all tables data
       final batches = await _db.select(_db.voucherBatchesTable).get();
       final templates = await _db.select(_db.voucherTemplatesTable).get();
@@ -132,14 +124,17 @@ class BackupRepository {
           .split('.')
           .first;
       final fileName = 'mmpro_app_backup_$timestampStr.json';
-      final file = File(p.join(backupDir.path, fileName));
-      await file.writeAsString(jsonEncode(fullPayload));
+      final savedPath = await LocalFileHelper.writeAppFileString(
+        subDirectory: 'backups',
+        fileName: fileName,
+        content: jsonEncode(fullPayload),
+      );
 
       // Record in backup_log
       await _logBackup(
-          connectionId: connectionId, kind: 'app_data', path: file.path);
+          connectionId: connectionId, kind: 'app_data', path: savedPath);
 
-      return BackupResult(isSuccess: true, path: file.path, kind: 'app_data');
+      return BackupResult(isSuccess: true, path: savedPath, kind: 'app_data');
     } catch (e) {
       return BackupResult(
           isSuccess: false,

@@ -208,7 +208,65 @@ void main() {
       expect(remaining.first.cardName, 'recent_card_2');
     });
 
-    test('MikrotikDateParser parses RouterOS v6, v7, and formats data size', () {
+    test('month reports cover the previous calendar month', () {
+      final bounds = ReportsRepository.resolvePeriodBounds(
+        ReportPeriodFilter.lastMonth,
+        now: DateTime(2026, 12, 1, 12),
+      );
+
+      expect(bounds.start, DateTime(2026, 11, 1));
+      expect(bounds.end, DateTime(2026, 11, 30, 23, 59, 59, 999));
+    });
+
+    test('week report starts on Sunday for the Saudi calendar', () {
+      final bounds = ReportsRepository.resolvePeriodBounds(
+        ReportPeriodFilter.thisWeek,
+        now: DateTime(2026, 12, 1, 12),
+      );
+
+      expect(bounds.start, DateTime(2026, 11, 29));
+      expect(bounds.end, DateTime(2026, 12, 1, 23, 59, 59, 999));
+    });
+
+    test('approximate first-observation dates are excluded from period totals',
+        () async {
+      await db.batch((batch) {
+        batch.insertAll(db.usageObservationsTable, [
+          UsageObservationsTableCompanion.insert(
+            connectionId: 1,
+            cardName: 'known_date',
+            profile: '100-RY',
+            firstSeenAt: Value(DateTime(2026, 12, 1, 9)),
+            unitPrice: const Value(100),
+          ),
+          UsageObservationsTableCompanion.insert(
+            connectionId: 1,
+            cardName: 'unknown_date',
+            profile: '100-RY',
+            firstSeenAt: Value(DateTime(2026, 12, 1, 9)),
+            dateIsApproximate: const Value(true),
+            unitPrice: const Value(100),
+          ),
+        ]);
+      });
+
+      final observations = await repo.getUsageObservations(1);
+      final report = ReportsRepository.buildPeriodUsageReport(
+        observations: observations,
+        profilePrices: const {'100-RY': 100},
+        period: ReportPeriodFilter.today,
+        systemFilter: 'all',
+        now: DateTime(2026, 12, 1, 12),
+      );
+
+      expect(report.totalCardsUsed, 1);
+      expect(report.totalRevenue, 100);
+      expect(
+          report.undatedItems.map((item) => item.cardName), ['unknown_date']);
+    });
+
+    test('MikrotikDateParser parses RouterOS v6, v7, and formats data size',
+        () {
       // v6 format: mmm/dd/yyyy HH:mm:ss
       final v6Date = MikrotikDateParser.parseDateTime('nov/30/2026 14:30:15');
       expect(v6Date != null, isTrue);
@@ -235,7 +293,25 @@ void main() {
       expect(MikrotikDateParser.formatGigabytes(3221225472), '3.00 GB');
     });
 
-    test('buildPeriodUsageReport computes accurate sales and GB per AP and period', () {
+    test('Counter delta handles normal counters and RouterOS counter reset',
+        () {
+      expect(
+        MikrotikDateParser.calculateCounterDelta(1500, 1000),
+        500,
+      );
+      expect(
+        MikrotikDateParser.calculateCounterDelta(200, 1000),
+        200,
+      );
+      expect(
+        MikrotikDateParser.calculateCounterDelta(-1, 1000),
+        0,
+      );
+    });
+
+    test(
+        'buildPeriodUsageReport computes accurate sales and GB per AP and period',
+        () {
       final now = DateTime.now();
       final observations = [
         UsageObservationsTableData(
@@ -294,7 +370,8 @@ void main() {
       expect(todayReport.totalBytesUsed, 4831838208); // 4.5 GB
       expect(todayReport.byAccessPoint.length, 2);
 
-      final northAp = todayReport.byAccessPoint.firstWhere((a) => a.apName == 'AP-North');
+      final northAp =
+          todayReport.byAccessPoint.firstWhere((a) => a.apName == 'AP-North');
       expect(northAp.cardsCount, 1);
       expect(northAp.totalSales, 150.0);
       expect(northAp.totalBytes, 1610612736); // 1.5 GB

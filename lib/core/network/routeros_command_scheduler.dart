@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'routeros_adapter.dart';
 import 'routeros_socket_client.dart';
 
@@ -30,22 +29,32 @@ class RouterOsCommandScheduler {
     List<String> words, {
     bool deduplicate = true,
   }) async {
-    final queryKey = words.join('|');
+    final queryKey = 'router:$connectionId|${words.join('|')}';
 
     if (deduplicate && _inFlightQueries.containsKey(queryKey)) {
-      debugPrint('[Scheduler] De-duplicating in-flight query: $queryKey');
       return _inFlightQueries[queryKey]!;
     }
 
     final future = adapter.executeSentence(words);
     if (deduplicate) {
       _inFlightQueries[queryKey] = future;
-      future.whenComplete(() {
-        _inFlightQueries.remove(queryKey);
-      });
+      future.then<void>(
+        (_) => _removeInFlightIfCurrent(queryKey, future),
+        onError: (Object _, StackTrace __) =>
+            _removeInFlightIfCurrent(queryKey, future),
+      );
     }
 
     return future;
+  }
+
+  void _removeInFlightIfCurrent(
+    String key,
+    Future<RouterOsResponse> future,
+  ) {
+    if (identical(_inFlightQueries[key], future)) {
+      _inFlightQueries.remove(key);
+    }
   }
 
   /// Registers or retrieves a shared polling stream.
@@ -91,7 +100,7 @@ class _PollingStreamController<T> {
   final Duration baseInterval;
   final Duration maxBackoff;
   final Future<T> Function() fetcher;
-  final VoidCallback onEmpty;
+  final void Function() onEmpty;
 
   late final StreamController<T> _controller;
   Timer? _timer;
@@ -152,8 +161,6 @@ class _PollingStreamController<T> {
           Duration(milliseconds: baseInterval.inMilliseconds * multiplier);
       if (nextDelay > maxBackoff) nextDelay = maxBackoff;
 
-      debugPrint(
-          '[Scheduler] Error on $key, backing off for ${nextDelay.inSeconds}s: $e');
       _scheduleNext(nextDelay);
     } finally {
       _isFetching = false;

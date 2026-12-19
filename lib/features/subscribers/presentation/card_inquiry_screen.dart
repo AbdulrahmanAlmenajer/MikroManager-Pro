@@ -45,7 +45,7 @@ class _CardInquiryScreenState extends ConsumerState<CardInquiryScreen> {
     final notifier = ref.read(cardDiagnosisProvider.notifier);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('استعلام وتشخيص الكرت'),
       ),
@@ -78,8 +78,7 @@ class _CardInquiryScreenState extends ConsumerState<CardInquiryScreen> {
                             textInputAction: TextInputAction.search,
                             onSubmitted: (_) => _runDiagnosis(),
                             decoration: InputDecoration(
-                              hintText:
-                                  'اسم الكرت أو الرقم التسلسلي (مثال: 77123456 أو SN-0001)',
+                              hintText: 'كود الكرت أو الرقم التسلسلي...',
                               prefixIcon: const Icon(
                                   Icons.confirmation_number_outlined),
                               suffixIcon: _searchController.text.isNotEmpty
@@ -165,6 +164,45 @@ class _CardInquiryScreenState extends ConsumerState<CardInquiryScreen> {
                 ),
               ),
             ],
+
+            // Initial Empty Prompt
+            if (!state.isAnalyzing &&
+                state.result == null &&
+                state.errorMessage == null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 28),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.manage_search_rounded,
+                        size: 56,
+                        color: AppColors.primary.withValues(alpha: 0.65),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'فحص شامل لحالة الكرت',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'أدخل كود الكرت أو الرقم التسلسلي أعلاه لمعرفة الباقة، الاستهلاك، سبب رفض الاتصال، وفك قيد MAC أو طرد الجلسة.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Theme.of(context).textTheme.bodySmall?.color ??
+                              AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
             // Result Card
             if (!state.isAnalyzing && state.result != null) ...[
@@ -282,9 +320,15 @@ class _CardInquiryScreenState extends ConsumerState<CardInquiryScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF1E293B)
+                    : AppColors.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                border: Border.all(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,10 +417,10 @@ class _CardInquiryScreenState extends ConsumerState<CardInquiryScreen> {
               style: const TextStyle(
                   fontSize: 12, color: AppColors.textSecondary)),
           Text(value,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary)),
+                  color: Theme.of(context).colorScheme.onSurface)),
         ],
       ),
     );

@@ -1,10 +1,8 @@
-import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/utils/local_file_helper.dart';
 
 class PdfArchiveRepository {
   final AppDatabase _db;
@@ -18,17 +16,14 @@ class PdfArchiveRepository {
     required Uint8List pdfBytes,
     int? templateId,
   }) async {
-    final docsDir = await getApplicationDocumentsDirectory();
-    final archiveDir = Directory(p.join(docsDir.path, 'pdf_archive'));
-    if (!await archiveDir.exists()) {
-      await archiveDir.create(recursive: true);
-    }
-
     final sanitizedBatch = batchId.replaceAll(RegExp(r'[^\w\-]'), '_');
-    final filePath = p.join(archiveDir.path,
-        'batch_${sanitizedBatch}_${DateTime.now().millisecondsSinceEpoch}.pdf');
-    final file = File(filePath);
-    await file.writeAsBytes(pdfBytes);
+    final fileName =
+        'batch_${sanitizedBatch}_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    final filePath = await LocalFileHelper.writeAppFileBytes(
+      subDirectory: 'pdf_archive',
+      fileName: fileName,
+      bytes: pdfBytes,
+    );
 
     return await _db.into(_db.pdfArchiveTable).insert(
           PdfArchiveTableCompanion.insert(
@@ -62,15 +57,7 @@ class PdfArchiveRepository {
           ..where((t) => t.id.equals(id)))
         .getSingleOrNull();
     if (record != null) {
-      final file = File(record.filePath);
-      if (await file.exists()) {
-        try {
-          await file.delete();
-        } on FileSystemException catch (e) {
-          // File delete failure should not block DB record removal, but must not be silent
-          assert(false, 'PDF file delete failed (non-fatal): ${e.message}');
-        }
-      }
+      await LocalFileHelper.deleteIfExists(record.filePath);
       await (_db.delete(_db.pdfArchiveTable)..where((t) => t.id.equals(id)))
           .go();
       return true;

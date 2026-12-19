@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/native/native_compute_engine.dart';
 import '../../../core/utils/mikrotik_date_parser.dart';
 import '../../subscribers/data/subscribers_repository.dart';
 
@@ -55,6 +56,8 @@ enum ReportPeriodFilter {
   yesterday,
   thisWeek,
   thisMonth,
+  lastMonth,
+  thisYear,
   customDay,
   customRange,
   all,
@@ -125,6 +128,7 @@ class PeriodUsageReport {
   final int totalBytesUsed;
   final List<ApUsageBreakdown> byAccessPoint;
   final List<CardUsageReportItem> items;
+  final List<CardUsageReportItem> undatedItems;
 
   const PeriodUsageReport({
     this.startDate,
@@ -134,6 +138,7 @@ class PeriodUsageReport {
     required this.totalBytesUsed,
     required this.byAccessPoint,
     required this.items,
+    this.undatedItems = const [],
   });
 
   String get formattedTotalGb =>
@@ -226,6 +231,8 @@ class HonestReportData {
   final HonestPaymentsSummary payments;
   final HonestComparisonSummary comparison;
   final List<UsageObservationsTableData> allObservations;
+  final Map<DateTime, int> dailyBytesByDate;
+  final Map<String, Map<DateTime, int>> dailyBytesBySystem;
   final Set<String> activeUsernames;
   final List<CardSalesTableData> recordedSales;
   final double totalRecordedSalesRevenue;
@@ -238,12 +245,19 @@ class HonestReportData {
     required this.payments,
     required this.comparison,
     this.allObservations = const [],
+    this.dailyBytesByDate = const {},
+    this.dailyBytesBySystem = const {},
     this.activeUsernames = const {},
     this.recordedSales = const [],
     this.totalRecordedSalesRevenue = 0.0,
     required this.profilePrices,
     required this.legacySummary,
   });
+
+  Map<DateTime, int> dailyBytesForSystem(String systemFilter) {
+    if (systemFilter == 'all') return dailyBytesByDate;
+    return dailyBytesBySystem[systemFilter] ?? const {};
+  }
 }
 
 class ReportsRepository {
@@ -363,6 +377,8 @@ class ReportsRepository {
     required int connectionId,
     required List<SubscriberModel> subscribers,
     Map<String, double> profilePrices = const {},
+    List<DailySessionBucket> sessionDailyBuckets = const [],
+    bool sessionsWerePartial = false,
     bool isInitialSync = false,
   }) async {
     int newlyObserved = 0;
@@ -382,13 +398,15 @@ class ReportsRepository {
       final hasUptime =
           s.uptime != null && s.uptime!.isNotEmpty && s.uptime != '0s';
       final hasTraffic = (s.bytesIn + s.bytesOut) > 0;
-      final hasUsage = hasUptime || hasTraffic || s.isActive || s.firstUsedAt != null;
+      final hasUsage =
+          hasUptime || hasTraffic || s.isActive || s.firstUsedAt != null;
 
       if (!hasUsage) continue;
 
       final effectiveFirstSeen = s.firstUsedAt ?? now;
-      final isApproximate =
-          s.firstUsedAt == null && (isInitialSync || s.isExpired);
+      // A first observation time is not proof of the card's first-use date.
+      // Keep it out of date-bounded sales until RouterOS supplies a session date.
+      final isApproximate = s.firstUsedAt == null;
       final cardType =
           s.type == SubscriberType.userMan ? 'usermanager' : 'hotspot';
       final unitPrice = profilePrices[s.profile] ?? 0.0;
@@ -452,6 +470,7 @@ class ReportsRepository {
             bestApId != existing.apId ||
             bestApName != existing.apName ||
             newFirst != existing.firstSeenAt ||
+            existing.dateIsApproximate != (s.firstUsedAt == null) ||
             (s.uptime != null && s.uptime != existing.uptimeText) ||
             (bestPrice != existing.unitPrice);
 
@@ -462,8 +481,7 @@ class ReportsRepository {
               profile: Value(s.profile),
               firstSeenAt: Value(newFirst),
               lastSeenAt: Value(s.lastUsedAt ?? existing.lastSeenAt ?? now),
-              dateIsApproximate: Value(
-                  s.firstUsedAt != null ? false : existing.dateIsApproximate),
+              dateIsApproximate: Value(s.firstUsedAt == null),
               bytesIn: Value(bestBytesIn),
               bytesOut: Value(bestBytesOut),
               uptimeText: Value(s.uptime ?? existing.uptimeText),
@@ -491,6 +509,95 @@ class ReportsRepository {
           );
         }
       });
+    }
+
+    // Bulk-replace per-day usage in cardDailyUsageTable in ONE atomic SQLite batch.
+    // Priority 1: Exact per-day session buckets from RouterOS (replaces any stale/poisoned
+    // rows so Today, Yesterday, Week, Month & Year each carry ONLY their true daily GB).
+    // Priority 2: Fallback ONLY for subscribers confirmed first-used TODAY (never dump
+    // legacy all-time cumulative counters into `date = today`).
+    final bool hasCompleteSessions =
+        sessionDailyBuckets.isNotEmpty && !sessionsWerePartial;
+    if (hasCompleteSessions) {
+      final inserts = sessionDailyBuckets
+          .map(
+            (b) => CardDailyUsageTableCompanion.insert(
+              connectionId: connectionId,
+              cardName: b.cardName,
+              cardType: Value(b.cardType),
+              date: DateTime(b.date.year, b.date.month, b.date.day),
+              downloadedBytes: Value(b.downloadedBytes),
+              uploadedBytes: Value(b.uploadedBytes),
+              uptimeSeconds: Value(b.uptimeSeconds),
+            ),
+          )
+          .toList();
+
+      await _db.batch((batch) {
+        batch.deleteWhere(
+          _db.cardDailyUsageTable,
+          (t) =>
+              t.connectionId.equals(connectionId) &
+              t.cardType.equals('usermanager'),
+        );
+        batch.insertAll(_db.cardDailyUsageTable, inserts);
+      });
+    } else {
+      // Partial sessions (e.g. active-only fallback on massive v6 routers) or 0 sessions:
+      // combine any active session buckets with confirmed-date subscriber counters
+      // (strictly using real RouterOS `firstUsedAt`/`lastUsedAt` dates, never undated legacy cards).
+      final Map<String, CardDailyUsageTableCompanion> mergedByDayCard = {};
+      for (final b in sessionDailyBuckets) {
+        final d = DateTime(b.date.year, b.date.month, b.date.day);
+        final key = '${d.millisecondsSinceEpoch}|${b.cardType}|${b.cardName}';
+        mergedByDayCard[key] = CardDailyUsageTableCompanion.insert(
+          connectionId: connectionId,
+          cardName: b.cardName,
+          cardType: Value(b.cardType),
+          date: d,
+          downloadedBytes: Value(b.downloadedBytes),
+          uploadedBytes: Value(b.uploadedBytes),
+          uptimeSeconds: Value(b.uptimeSeconds),
+        );
+      }
+
+      for (final s in subscribers) {
+        if (s.username.isEmpty) continue;
+        final confirmedDate = s.lastUsedAt ?? s.firstUsedAt;
+        if (confirmedDate == null) continue;
+        if ((s.bytesIn + s.bytesOut) <= 0) continue;
+        final d = DateTime(
+            confirmedDate.year, confirmedDate.month, confirmedDate.day);
+        final cardType =
+            s.type == SubscriberType.userMan ? 'usermanager' : 'hotspot';
+        final key = '${d.millisecondsSinceEpoch}|$cardType|${s.username}';
+        mergedByDayCard.putIfAbsent(
+          key,
+          () => CardDailyUsageTableCompanion.insert(
+            connectionId: connectionId,
+            cardName: s.username,
+            cardType: Value(cardType),
+            date: d,
+            downloadedBytes: Value(s.bytesIn),
+            uploadedBytes: Value(s.bytesOut),
+            uptimeSeconds:
+                Value(MikrotikDateParser.parseUptimeSeconds(s.uptime)),
+          ),
+        );
+      }
+
+      if (mergedByDayCard.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.deleteWhere(
+            _db.cardDailyUsageTable,
+            (t) => t.connectionId.equals(connectionId),
+          );
+          batch.insertAll(
+            _db.cardDailyUsageTable,
+            mergedByDayCard.values.toList(),
+          );
+        });
+      }
     }
 
     return newlyObserved;
@@ -677,10 +784,26 @@ class ReportsRepository {
     final recordedSales = await getCardSales(connectionId);
     final legacySummary = await getSalesSummary();
 
+    // Load exact per-day byte totals grouped by system & date from cardDailyUsageTable
+    final dailyRows = await (_db.select(_db.cardDailyUsageTable)
+          ..where((t) => t.connectionId.equals(connectionId)))
+        .get();
+    final Map<DateTime, int> dailyBytesByDate = {};
+    final Map<String, Map<DateTime, int>> dailyBytesBySystem = {};
+    for (final row in dailyRows) {
+      final dayKey = DateTime(row.date.year, row.date.month, row.date.day);
+      final bytes = row.downloadedBytes + row.uploadedBytes;
+      dailyBytesByDate[dayKey] = (dailyBytesByDate[dayKey] ?? 0) + bytes;
+      final sysMap = dailyBytesBySystem.putIfAbsent(row.cardType, () => {});
+      sysMap[dayKey] = (sysMap[dayKey] ?? 0) + bytes;
+    }
+
     final params = _ReportComputeParams(
       subscribers: subscribers,
       profilePrices: profilePrices,
       observations: observations,
+      dailyBytesByDate: dailyBytesByDate,
+      dailyBytesBySystem: dailyBytesBySystem,
       payments: payments,
       recordedSales: recordedSales,
       legacySummary: legacySummary,
@@ -716,7 +839,8 @@ class ReportsRepository {
     switch (filter) {
       case ReportPeriodFilter.today:
         final s = DateTime(refNow.year, refNow.month, refNow.day);
-        final e = DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
+        final e =
+            DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
         return (start: s, end: e);
       case ReportPeriodFilter.yesterday:
         final y = refNow.subtract(const Duration(days: 1));
@@ -724,14 +848,32 @@ class ReportsRepository {
         final e = DateTime(y.year, y.month, y.day, 23, 59, 59, 999);
         return (start: s, end: e);
       case ReportPeriodFilter.thisWeek:
-        final w = refNow.subtract(const Duration(days: 6));
+        final daysSinceWeekStart = refNow.weekday % 7;
+        final w = refNow.subtract(Duration(days: daysSinceWeekStart));
         final s = DateTime(w.year, w.month, w.day);
-        final e = DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
+        final e =
+            DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
         return (start: s, end: e);
       case ReportPeriodFilter.thisMonth:
         final s = DateTime(refNow.year, refNow.month, 1);
-        final e = DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
+        final e =
+            DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999);
         return (start: s, end: e);
+      case ReportPeriodFilter.lastMonth:
+        final firstDayThisMonth = DateTime(refNow.year, refNow.month, 1);
+        final lastDayPreviousMonth =
+            firstDayThisMonth.subtract(const Duration(days: 1));
+        return (
+          start: DateTime(
+              lastDayPreviousMonth.year, lastDayPreviousMonth.month, 1),
+          end: DateTime(lastDayPreviousMonth.year, lastDayPreviousMonth.month,
+              lastDayPreviousMonth.day, 23, 59, 59, 999),
+        );
+      case ReportPeriodFilter.thisYear:
+        return (
+          start: DateTime(refNow.year, 1, 1),
+          end: DateTime(refNow.year, refNow.month, refNow.day, 23, 59, 59, 999),
+        );
       case ReportPeriodFilter.customDay:
         final d = customStart ?? refNow;
         final s = DateTime(d.year, d.month, d.day);
@@ -752,6 +894,7 @@ class ReportsRepository {
   static PeriodUsageReport buildPeriodUsageReport({
     required List<UsageObservationsTableData> observations,
     required Map<String, double> profilePrices,
+    Map<DateTime, int> dailyBytesByDate = const {},
     Set<String> activeUsernames = const {},
     ReportPeriodFilter period = ReportPeriodFilter.today,
     DateTime? customStart,
@@ -770,6 +913,7 @@ class ReportsRepository {
     final q = searchQuery.trim().toLowerCase();
 
     final List<CardUsageReportItem> items = [];
+    final List<CardUsageReportItem> undatedItems = [];
     final Map<String, _ApAgg> apAggMap = {};
     double totalRevenue = 0.0;
     int totalBytes = 0;
@@ -777,17 +921,13 @@ class ReportsRepository {
     for (final o in observations) {
       if (systemFilter != 'all' && o.cardType != systemFilter) continue;
 
-      if (bounds.start != null && o.firstSeenAt.isBefore(bounds.start!)) {
-        continue;
-      }
-      if (bounds.end != null && o.firstSeenAt.isAfter(bounds.end!)) {
-        continue;
-      }
+      final resolvedApName = (o.apName != null && o.apName!.trim().isNotEmpty)
+          ? o.apName!.trim()
+          : 'غير محدد';
 
-      final resolvedApName =
-          (o.apName != null && o.apName!.trim().isNotEmpty) ? o.apName!.trim() : 'غير محدد';
-
-      if (apFilter != null && apFilter.isNotEmpty && resolvedApName != apFilter) {
+      if (apFilter != null &&
+          apFilter.isNotEmpty &&
+          resolvedApName != apFilter) {
         continue;
       }
 
@@ -802,6 +942,38 @@ class ReportsRepository {
       final price = profilePrices[o.profile] ?? o.unitPrice;
       final cardBytes = o.bytesIn + o.bytesOut;
 
+      final item = CardUsageReportItem(
+        cardName: o.cardName,
+        profile: o.profile,
+        cardType: o.cardType,
+        usedAt: o.firstSeenAt,
+        lastSeenAt: o.lastSeenAt,
+        dateIsApproximate: o.dateIsApproximate,
+        bytesIn: o.bytesIn,
+        bytesOut: o.bytesOut,
+        uptimeText: o.uptimeText,
+        apId: o.apId,
+        apName: resolvedApName,
+        userMac: o.userMac,
+        userIp: o.userIp,
+        price: price,
+        isCurrentlyActive: activeUsernames.contains(o.cardName),
+      );
+
+      // For bounded date filters (Today, Yesterday, Week, Month), keep
+      // approximate-date cards out of totals so undated legacy cards never
+      // inflate a single day's revenue. For 'all' (full history), include them.
+      if (o.dateIsApproximate && period != ReportPeriodFilter.all) {
+        undatedItems.add(item);
+        continue;
+      }
+      if (bounds.start != null && o.firstSeenAt.isBefore(bounds.start!)) {
+        continue;
+      }
+      if (bounds.end != null && o.firstSeenAt.isAfter(bounds.end!)) {
+        continue;
+      }
+
       totalRevenue += price;
       totalBytes += cardBytes;
 
@@ -813,25 +985,7 @@ class ReportsRepository {
       apAgg.totalSales += price;
       apAgg.totalBytes += cardBytes;
 
-      items.add(
-        CardUsageReportItem(
-          cardName: o.cardName,
-          profile: o.profile,
-          cardType: o.cardType,
-          usedAt: o.firstSeenAt,
-          lastSeenAt: o.lastSeenAt,
-          dateIsApproximate: o.dateIsApproximate,
-          bytesIn: o.bytesIn,
-          bytesOut: o.bytesOut,
-          uptimeText: o.uptimeText,
-          apId: o.apId,
-          apName: resolvedApName,
-          userMac: o.userMac,
-          userIp: o.userIp,
-          price: price,
-          isCurrentlyActive: activeUsernames.contains(o.cardName),
-        ),
-      );
+      items.add(item);
     }
 
     items.sort((a, b) => b.usedAt.compareTo(a.usedAt));
@@ -847,14 +1001,57 @@ class ReportsRepository {
         .toList()
       ..sort((a, b) => b.totalSales.compareTo(a.totalSales));
 
+    // When no AP/search filter narrows the set and real per-day session data exists,
+    // use the exact native-Rust aggregated session bytes for [start, end] so each
+    // period (Today, Yesterday, Week, Month, Year) reflects ONLY its own true GB!
+    int effectivePeriodBytes = totalBytes;
+    if (dailyBytesByDate.isNotEmpty &&
+        (apFilter == null || apFilter.isEmpty) &&
+        q.isEmpty) {
+      final epochs = <int>[];
+      final totals = <int>[];
+      final zeros = <int>[];
+      for (final entry in dailyBytesByDate.entries) {
+        epochs.add(entry.key.millisecondsSinceEpoch);
+        totals.add(entry.value);
+        zeros.add(0);
+      }
+      final startEp = bounds.start != null
+          ? DateTime(
+                  bounds.start!.year, bounds.start!.month, bounds.start!.day)
+              .millisecondsSinceEpoch
+          : -1;
+      final endEp = bounds.end != null
+          ? DateTime(bounds.end!.year, bounds.end!.month, bounds.end!.day)
+              .millisecondsSinceEpoch
+          : -1;
+      final sessionPeriodBytes = NativeComputeEngine.aggregatePeriodBytes(
+        dayEpochs: epochs,
+        bytesIn: totals,
+        bytesOut: zeros,
+        startEpoch: startEp,
+        endEpoch: endEp,
+      );
+      if (period == ReportPeriodFilter.all) {
+        if (sessionPeriodBytes > effectivePeriodBytes) {
+          effectivePeriodBytes = sessionPeriodBytes;
+        }
+      } else if (sessionPeriodBytes > 0) {
+        // Bounded period: prefer exact per-day session bytes when present;
+        // never wipe confirmed card bytes to 0 if partial sessions missed that day.
+        effectivePeriodBytes = sessionPeriodBytes;
+      }
+    }
+
     return PeriodUsageReport(
       startDate: bounds.start,
       endDate: bounds.end,
       totalCardsUsed: items.length,
       totalRevenue: totalRevenue,
-      totalBytesUsed: totalBytes,
+      totalBytesUsed: effectivePeriodBytes,
       byAccessPoint: byAp,
       items: items,
+      undatedItems: undatedItems,
     );
   }
 }
@@ -873,6 +1070,8 @@ class _ReportComputeParams {
   final List<SubscriberModel> subscribers;
   final Map<String, double> profilePrices;
   final List<UsageObservationsTableData> observations;
+  final Map<DateTime, int> dailyBytesByDate;
+  final Map<String, Map<DateTime, int>> dailyBytesBySystem;
   final List<PaymentsTableData> payments;
   final List<CardSalesTableData> recordedSales;
   final SalesSummary legacySummary;
@@ -883,6 +1082,8 @@ class _ReportComputeParams {
     required this.subscribers,
     required this.profilePrices,
     required this.observations,
+    this.dailyBytesByDate = const {},
+    this.dailyBytesBySystem = const {},
     required this.payments,
     required this.recordedSales,
     required this.legacySummary,
@@ -896,12 +1097,10 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
   final subscribers = params.subscribers;
   final profilePrices = params.profilePrices;
 
-  final filteredSubscribers =
-      (resellerPrefix != null && resellerPrefix.isNotEmpty)
-          ? subscribers
-              .where((s) => s.username.startsWith(resellerPrefix))
-              .toList()
-          : subscribers;
+  final filteredSubscribers = (resellerPrefix != null &&
+          resellerPrefix.isNotEmpty)
+      ? subscribers.where((s) => s.username.startsWith(resellerPrefix)).toList()
+      : subscribers;
 
   final Set<String> unpriced = {};
   int totalCards = filteredSubscribers.length;
@@ -932,13 +1131,11 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
     if (isUserMan) {
       userManCardsCount++;
       userManValue += unitPrice;
-      topUserManProfiles[s.profile] =
-          (topUserManProfiles[s.profile] ?? 0) + 1;
+      topUserManProfiles[s.profile] = (topUserManProfiles[s.profile] ?? 0) + 1;
     } else {
       hotspotCardsCount++;
       hotspotValue += unitPrice;
-      topHotspotProfiles[s.profile] =
-          (topHotspotProfiles[s.profile] ?? 0) + 1;
+      topHotspotProfiles[s.profile] = (topHotspotProfiles[s.profile] ?? 0) + 1;
     }
 
     final hasUptime =
@@ -1008,13 +1205,15 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
     );
   }
 
-  final todayObs = filteredObservations
+  final confirmedObs =
+      filteredObservations.where((o) => !o.dateIsApproximate).toList();
+  final todayObs = confirmedObs
       .where((o) => !o.firstSeenAt.isBefore(todayStart))
       .toList();
-  final weekObs = filteredObservations
+  final weekObs = confirmedObs
       .where((o) => !o.firstSeenAt.isBefore(sevenDaysAgo))
       .toList();
-  final monthObs = filteredObservations
+  final monthObs = confirmedObs
       .where((o) => !o.firstSeenAt.isBefore(thirtyDaysAgo))
       .toList();
 
@@ -1076,8 +1275,7 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
 
   // 5. Payments
   final payments = params.payments;
-  final totalPayments =
-      payments.fold<double>(0.0, (acc, p) => acc + p.amount);
+  final totalPayments = payments.fold<double>(0.0, (acc, p) => acc + p.amount);
   final estimatedMonthSales = estimatedSales.last30Days.totalEstimatedAmount;
   final balance = totalPayments - estimatedMonthSales;
 
@@ -1104,6 +1302,8 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
     payments: paymentsSummary,
     comparison: comparison,
     allObservations: filteredObservations,
+    dailyBytesByDate: params.dailyBytesByDate,
+    dailyBytesBySystem: params.dailyBytesBySystem,
     activeUsernames: activeUsernames,
     recordedSales: recordedSales,
     totalRecordedSalesRevenue: recordedTotal,

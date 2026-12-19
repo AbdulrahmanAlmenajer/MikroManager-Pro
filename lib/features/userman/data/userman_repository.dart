@@ -17,8 +17,10 @@ class UsermanRepository {
   }
 
   Future<List<Map<String, dynamic>>> getSessions(
-      RouterOsAdapter adapter) async {
-    return await adapter.getUserManagerSessions();
+    RouterOsAdapter adapter, {
+    bool activeOnly = true,
+  }) async {
+    return await adapter.getUserManagerSessions(activeOnly: activeOnly);
   }
 
   /// Get rich parsed profiles with user counts and prices

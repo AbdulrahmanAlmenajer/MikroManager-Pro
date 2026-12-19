@@ -12580,6 +12580,444 @@ class CardSalesTableCompanion extends UpdateCompanion<CardSalesTableData> {
   }
 }
 
+class $CardDailyUsageTableTable extends CardDailyUsageTable
+    with TableInfo<$CardDailyUsageTableTable, CardDailyUsageTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CardDailyUsageTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _connectionIdMeta =
+      const VerificationMeta('connectionId');
+  @override
+  late final GeneratedColumn<int> connectionId = GeneratedColumn<int>(
+      'connection_id', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _cardNameMeta =
+      const VerificationMeta('cardName');
+  @override
+  late final GeneratedColumn<String> cardName = GeneratedColumn<String>(
+      'card_name', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _cardTypeMeta =
+      const VerificationMeta('cardType');
+  @override
+  late final GeneratedColumn<String> cardType = GeneratedColumn<String>(
+      'card_type', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('usermanager'));
+  static const VerificationMeta _dateMeta = const VerificationMeta('date');
+  @override
+  late final GeneratedColumn<DateTime> date = GeneratedColumn<DateTime>(
+      'date', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _downloadedBytesMeta =
+      const VerificationMeta('downloadedBytes');
+  @override
+  late final GeneratedColumn<int> downloadedBytes = GeneratedColumn<int>(
+      'downloaded_bytes', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _uploadedBytesMeta =
+      const VerificationMeta('uploadedBytes');
+  @override
+  late final GeneratedColumn<int> uploadedBytes = GeneratedColumn<int>(
+      'uploaded_bytes', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _uptimeSecondsMeta =
+      const VerificationMeta('uptimeSeconds');
+  @override
+  late final GeneratedColumn<int> uptimeSeconds = GeneratedColumn<int>(
+      'uptime_seconds', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        connectionId,
+        cardName,
+        cardType,
+        date,
+        downloadedBytes,
+        uploadedBytes,
+        uptimeSeconds
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'card_daily_usage';
+  @override
+  VerificationContext validateIntegrity(
+      Insertable<CardDailyUsageTableData> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('connection_id')) {
+      context.handle(
+          _connectionIdMeta,
+          connectionId.isAcceptableOrUnknown(
+              data['connection_id']!, _connectionIdMeta));
+    } else if (isInserting) {
+      context.missing(_connectionIdMeta);
+    }
+    if (data.containsKey('card_name')) {
+      context.handle(_cardNameMeta,
+          cardName.isAcceptableOrUnknown(data['card_name']!, _cardNameMeta));
+    } else if (isInserting) {
+      context.missing(_cardNameMeta);
+    }
+    if (data.containsKey('card_type')) {
+      context.handle(_cardTypeMeta,
+          cardType.isAcceptableOrUnknown(data['card_type']!, _cardTypeMeta));
+    }
+    if (data.containsKey('date')) {
+      context.handle(
+          _dateMeta, date.isAcceptableOrUnknown(data['date']!, _dateMeta));
+    } else if (isInserting) {
+      context.missing(_dateMeta);
+    }
+    if (data.containsKey('downloaded_bytes')) {
+      context.handle(
+          _downloadedBytesMeta,
+          downloadedBytes.isAcceptableOrUnknown(
+              data['downloaded_bytes']!, _downloadedBytesMeta));
+    }
+    if (data.containsKey('uploaded_bytes')) {
+      context.handle(
+          _uploadedBytesMeta,
+          uploadedBytes.isAcceptableOrUnknown(
+              data['uploaded_bytes']!, _uploadedBytesMeta));
+    }
+    if (data.containsKey('uptime_seconds')) {
+      context.handle(
+          _uptimeSecondsMeta,
+          uptimeSeconds.isAcceptableOrUnknown(
+              data['uptime_seconds']!, _uptimeSecondsMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {connectionId, cardName, date},
+      ];
+  @override
+  CardDailyUsageTableData map(Map<String, dynamic> data,
+      {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CardDailyUsageTableData(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      connectionId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}connection_id'])!,
+      cardName: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}card_name'])!,
+      cardType: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}card_type'])!,
+      date: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}date'])!,
+      downloadedBytes: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}downloaded_bytes'])!,
+      uploadedBytes: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}uploaded_bytes'])!,
+      uptimeSeconds: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}uptime_seconds'])!,
+    );
+  }
+
+  @override
+  $CardDailyUsageTableTable createAlias(String alias) {
+    return $CardDailyUsageTableTable(attachedDatabase, alias);
+  }
+}
+
+class CardDailyUsageTableData extends DataClass
+    implements Insertable<CardDailyUsageTableData> {
+  final int id;
+  final int connectionId;
+  final String cardName;
+  final String cardType;
+  final DateTime date;
+  final int downloadedBytes;
+  final int uploadedBytes;
+  final int uptimeSeconds;
+  const CardDailyUsageTableData(
+      {required this.id,
+      required this.connectionId,
+      required this.cardName,
+      required this.cardType,
+      required this.date,
+      required this.downloadedBytes,
+      required this.uploadedBytes,
+      required this.uptimeSeconds});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['connection_id'] = Variable<int>(connectionId);
+    map['card_name'] = Variable<String>(cardName);
+    map['card_type'] = Variable<String>(cardType);
+    map['date'] = Variable<DateTime>(date);
+    map['downloaded_bytes'] = Variable<int>(downloadedBytes);
+    map['uploaded_bytes'] = Variable<int>(uploadedBytes);
+    map['uptime_seconds'] = Variable<int>(uptimeSeconds);
+    return map;
+  }
+
+  CardDailyUsageTableCompanion toCompanion(bool nullToAbsent) {
+    return CardDailyUsageTableCompanion(
+      id: Value(id),
+      connectionId: Value(connectionId),
+      cardName: Value(cardName),
+      cardType: Value(cardType),
+      date: Value(date),
+      downloadedBytes: Value(downloadedBytes),
+      uploadedBytes: Value(uploadedBytes),
+      uptimeSeconds: Value(uptimeSeconds),
+    );
+  }
+
+  factory CardDailyUsageTableData.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CardDailyUsageTableData(
+      id: serializer.fromJson<int>(json['id']),
+      connectionId: serializer.fromJson<int>(json['connectionId']),
+      cardName: serializer.fromJson<String>(json['cardName']),
+      cardType: serializer.fromJson<String>(json['cardType']),
+      date: serializer.fromJson<DateTime>(json['date']),
+      downloadedBytes: serializer.fromJson<int>(json['downloadedBytes']),
+      uploadedBytes: serializer.fromJson<int>(json['uploadedBytes']),
+      uptimeSeconds: serializer.fromJson<int>(json['uptimeSeconds']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'connectionId': serializer.toJson<int>(connectionId),
+      'cardName': serializer.toJson<String>(cardName),
+      'cardType': serializer.toJson<String>(cardType),
+      'date': serializer.toJson<DateTime>(date),
+      'downloadedBytes': serializer.toJson<int>(downloadedBytes),
+      'uploadedBytes': serializer.toJson<int>(uploadedBytes),
+      'uptimeSeconds': serializer.toJson<int>(uptimeSeconds),
+    };
+  }
+
+  CardDailyUsageTableData copyWith(
+          {int? id,
+          int? connectionId,
+          String? cardName,
+          String? cardType,
+          DateTime? date,
+          int? downloadedBytes,
+          int? uploadedBytes,
+          int? uptimeSeconds}) =>
+      CardDailyUsageTableData(
+        id: id ?? this.id,
+        connectionId: connectionId ?? this.connectionId,
+        cardName: cardName ?? this.cardName,
+        cardType: cardType ?? this.cardType,
+        date: date ?? this.date,
+        downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+        uploadedBytes: uploadedBytes ?? this.uploadedBytes,
+        uptimeSeconds: uptimeSeconds ?? this.uptimeSeconds,
+      );
+  CardDailyUsageTableData copyWithCompanion(CardDailyUsageTableCompanion data) {
+    return CardDailyUsageTableData(
+      id: data.id.present ? data.id.value : this.id,
+      connectionId: data.connectionId.present
+          ? data.connectionId.value
+          : this.connectionId,
+      cardName: data.cardName.present ? data.cardName.value : this.cardName,
+      cardType: data.cardType.present ? data.cardType.value : this.cardType,
+      date: data.date.present ? data.date.value : this.date,
+      downloadedBytes: data.downloadedBytes.present
+          ? data.downloadedBytes.value
+          : this.downloadedBytes,
+      uploadedBytes: data.uploadedBytes.present
+          ? data.uploadedBytes.value
+          : this.uploadedBytes,
+      uptimeSeconds: data.uptimeSeconds.present
+          ? data.uptimeSeconds.value
+          : this.uptimeSeconds,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CardDailyUsageTableData(')
+          ..write('id: $id, ')
+          ..write('connectionId: $connectionId, ')
+          ..write('cardName: $cardName, ')
+          ..write('cardType: $cardType, ')
+          ..write('date: $date, ')
+          ..write('downloadedBytes: $downloadedBytes, ')
+          ..write('uploadedBytes: $uploadedBytes, ')
+          ..write('uptimeSeconds: $uptimeSeconds')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, connectionId, cardName, cardType, date,
+      downloadedBytes, uploadedBytes, uptimeSeconds);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CardDailyUsageTableData &&
+          other.id == this.id &&
+          other.connectionId == this.connectionId &&
+          other.cardName == this.cardName &&
+          other.cardType == this.cardType &&
+          other.date == this.date &&
+          other.downloadedBytes == this.downloadedBytes &&
+          other.uploadedBytes == this.uploadedBytes &&
+          other.uptimeSeconds == this.uptimeSeconds);
+}
+
+class CardDailyUsageTableCompanion
+    extends UpdateCompanion<CardDailyUsageTableData> {
+  final Value<int> id;
+  final Value<int> connectionId;
+  final Value<String> cardName;
+  final Value<String> cardType;
+  final Value<DateTime> date;
+  final Value<int> downloadedBytes;
+  final Value<int> uploadedBytes;
+  final Value<int> uptimeSeconds;
+  const CardDailyUsageTableCompanion({
+    this.id = const Value.absent(),
+    this.connectionId = const Value.absent(),
+    this.cardName = const Value.absent(),
+    this.cardType = const Value.absent(),
+    this.date = const Value.absent(),
+    this.downloadedBytes = const Value.absent(),
+    this.uploadedBytes = const Value.absent(),
+    this.uptimeSeconds = const Value.absent(),
+  });
+  CardDailyUsageTableCompanion.insert({
+    this.id = const Value.absent(),
+    required int connectionId,
+    required String cardName,
+    this.cardType = const Value.absent(),
+    required DateTime date,
+    this.downloadedBytes = const Value.absent(),
+    this.uploadedBytes = const Value.absent(),
+    this.uptimeSeconds = const Value.absent(),
+  })  : connectionId = Value(connectionId),
+        cardName = Value(cardName),
+        date = Value(date);
+  static Insertable<CardDailyUsageTableData> custom({
+    Expression<int>? id,
+    Expression<int>? connectionId,
+    Expression<String>? cardName,
+    Expression<String>? cardType,
+    Expression<DateTime>? date,
+    Expression<int>? downloadedBytes,
+    Expression<int>? uploadedBytes,
+    Expression<int>? uptimeSeconds,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (connectionId != null) 'connection_id': connectionId,
+      if (cardName != null) 'card_name': cardName,
+      if (cardType != null) 'card_type': cardType,
+      if (date != null) 'date': date,
+      if (downloadedBytes != null) 'downloaded_bytes': downloadedBytes,
+      if (uploadedBytes != null) 'uploaded_bytes': uploadedBytes,
+      if (uptimeSeconds != null) 'uptime_seconds': uptimeSeconds,
+    });
+  }
+
+  CardDailyUsageTableCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? connectionId,
+      Value<String>? cardName,
+      Value<String>? cardType,
+      Value<DateTime>? date,
+      Value<int>? downloadedBytes,
+      Value<int>? uploadedBytes,
+      Value<int>? uptimeSeconds}) {
+    return CardDailyUsageTableCompanion(
+      id: id ?? this.id,
+      connectionId: connectionId ?? this.connectionId,
+      cardName: cardName ?? this.cardName,
+      cardType: cardType ?? this.cardType,
+      date: date ?? this.date,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      uploadedBytes: uploadedBytes ?? this.uploadedBytes,
+      uptimeSeconds: uptimeSeconds ?? this.uptimeSeconds,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (connectionId.present) {
+      map['connection_id'] = Variable<int>(connectionId.value);
+    }
+    if (cardName.present) {
+      map['card_name'] = Variable<String>(cardName.value);
+    }
+    if (cardType.present) {
+      map['card_type'] = Variable<String>(cardType.value);
+    }
+    if (date.present) {
+      map['date'] = Variable<DateTime>(date.value);
+    }
+    if (downloadedBytes.present) {
+      map['downloaded_bytes'] = Variable<int>(downloadedBytes.value);
+    }
+    if (uploadedBytes.present) {
+      map['uploaded_bytes'] = Variable<int>(uploadedBytes.value);
+    }
+    if (uptimeSeconds.present) {
+      map['uptime_seconds'] = Variable<int>(uptimeSeconds.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CardDailyUsageTableCompanion(')
+          ..write('id: $id, ')
+          ..write('connectionId: $connectionId, ')
+          ..write('cardName: $cardName, ')
+          ..write('cardType: $cardType, ')
+          ..write('date: $date, ')
+          ..write('downloadedBytes: $downloadedBytes, ')
+          ..write('uploadedBytes: $uploadedBytes, ')
+          ..write('uptimeSeconds: $uptimeSeconds')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -12628,6 +13066,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ResellerSettlementsTableTable resellerSettlementsTable =
       $ResellerSettlementsTableTable(this);
   late final $CardSalesTableTable cardSalesTable = $CardSalesTableTable(this);
+  late final $CardDailyUsageTableTable cardDailyUsageTable =
+      $CardDailyUsageTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -12658,7 +13098,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         resellersTable,
         resellerAllocationsTable,
         resellerSettlementsTable,
-        cardSalesTable
+        cardSalesTable,
+        cardDailyUsageTable
       ];
 }
 
@@ -18973,6 +19414,233 @@ typedef $$CardSalesTableTableProcessedTableManager = ProcessedTableManager<
     ),
     CardSalesTableData,
     PrefetchHooks Function()>;
+typedef $$CardDailyUsageTableTableCreateCompanionBuilder
+    = CardDailyUsageTableCompanion Function({
+  Value<int> id,
+  required int connectionId,
+  required String cardName,
+  Value<String> cardType,
+  required DateTime date,
+  Value<int> downloadedBytes,
+  Value<int> uploadedBytes,
+  Value<int> uptimeSeconds,
+});
+typedef $$CardDailyUsageTableTableUpdateCompanionBuilder
+    = CardDailyUsageTableCompanion Function({
+  Value<int> id,
+  Value<int> connectionId,
+  Value<String> cardName,
+  Value<String> cardType,
+  Value<DateTime> date,
+  Value<int> downloadedBytes,
+  Value<int> uploadedBytes,
+  Value<int> uptimeSeconds,
+});
+
+class $$CardDailyUsageTableTableFilterComposer
+    extends Composer<_$AppDatabase, $CardDailyUsageTableTable> {
+  $$CardDailyUsageTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get connectionId => $composableBuilder(
+      column: $table.connectionId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get cardName => $composableBuilder(
+      column: $table.cardName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get cardType => $composableBuilder(
+      column: $table.cardType, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get date => $composableBuilder(
+      column: $table.date, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get downloadedBytes => $composableBuilder(
+      column: $table.downloadedBytes,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get uploadedBytes => $composableBuilder(
+      column: $table.uploadedBytes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get uptimeSeconds => $composableBuilder(
+      column: $table.uptimeSeconds, builder: (column) => ColumnFilters(column));
+}
+
+class $$CardDailyUsageTableTableOrderingComposer
+    extends Composer<_$AppDatabase, $CardDailyUsageTableTable> {
+  $$CardDailyUsageTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get connectionId => $composableBuilder(
+      column: $table.connectionId,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get cardName => $composableBuilder(
+      column: $table.cardName, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get cardType => $composableBuilder(
+      column: $table.cardType, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get date => $composableBuilder(
+      column: $table.date, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get downloadedBytes => $composableBuilder(
+      column: $table.downloadedBytes,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get uploadedBytes => $composableBuilder(
+      column: $table.uploadedBytes,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get uptimeSeconds => $composableBuilder(
+      column: $table.uptimeSeconds,
+      builder: (column) => ColumnOrderings(column));
+}
+
+class $$CardDailyUsageTableTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CardDailyUsageTableTable> {
+  $$CardDailyUsageTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get connectionId => $composableBuilder(
+      column: $table.connectionId, builder: (column) => column);
+
+  GeneratedColumn<String> get cardName =>
+      $composableBuilder(column: $table.cardName, builder: (column) => column);
+
+  GeneratedColumn<String> get cardType =>
+      $composableBuilder(column: $table.cardType, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get date =>
+      $composableBuilder(column: $table.date, builder: (column) => column);
+
+  GeneratedColumn<int> get downloadedBytes => $composableBuilder(
+      column: $table.downloadedBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get uploadedBytes => $composableBuilder(
+      column: $table.uploadedBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get uptimeSeconds => $composableBuilder(
+      column: $table.uptimeSeconds, builder: (column) => column);
+}
+
+class $$CardDailyUsageTableTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $CardDailyUsageTableTable,
+    CardDailyUsageTableData,
+    $$CardDailyUsageTableTableFilterComposer,
+    $$CardDailyUsageTableTableOrderingComposer,
+    $$CardDailyUsageTableTableAnnotationComposer,
+    $$CardDailyUsageTableTableCreateCompanionBuilder,
+    $$CardDailyUsageTableTableUpdateCompanionBuilder,
+    (
+      CardDailyUsageTableData,
+      BaseReferences<_$AppDatabase, $CardDailyUsageTableTable,
+          CardDailyUsageTableData>
+    ),
+    CardDailyUsageTableData,
+    PrefetchHooks Function()> {
+  $$CardDailyUsageTableTableTableManager(
+      _$AppDatabase db, $CardDailyUsageTableTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CardDailyUsageTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CardDailyUsageTableTableOrderingComposer(
+                  $db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CardDailyUsageTableTableAnnotationComposer(
+                  $db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> connectionId = const Value.absent(),
+            Value<String> cardName = const Value.absent(),
+            Value<String> cardType = const Value.absent(),
+            Value<DateTime> date = const Value.absent(),
+            Value<int> downloadedBytes = const Value.absent(),
+            Value<int> uploadedBytes = const Value.absent(),
+            Value<int> uptimeSeconds = const Value.absent(),
+          }) =>
+              CardDailyUsageTableCompanion(
+            id: id,
+            connectionId: connectionId,
+            cardName: cardName,
+            cardType: cardType,
+            date: date,
+            downloadedBytes: downloadedBytes,
+            uploadedBytes: uploadedBytes,
+            uptimeSeconds: uptimeSeconds,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int connectionId,
+            required String cardName,
+            Value<String> cardType = const Value.absent(),
+            required DateTime date,
+            Value<int> downloadedBytes = const Value.absent(),
+            Value<int> uploadedBytes = const Value.absent(),
+            Value<int> uptimeSeconds = const Value.absent(),
+          }) =>
+              CardDailyUsageTableCompanion.insert(
+            id: id,
+            connectionId: connectionId,
+            cardName: cardName,
+            cardType: cardType,
+            date: date,
+            downloadedBytes: downloadedBytes,
+            uploadedBytes: uploadedBytes,
+            uptimeSeconds: uptimeSeconds,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable<$CardDailyUsageTableTable,
+                        CardDailyUsageTableData>(table),
+                    BaseReferences<_$AppDatabase, $CardDailyUsageTableTable,
+                        CardDailyUsageTableData>(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$CardDailyUsageTableTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $CardDailyUsageTableTable,
+    CardDailyUsageTableData,
+    $$CardDailyUsageTableTableFilterComposer,
+    $$CardDailyUsageTableTableOrderingComposer,
+    $$CardDailyUsageTableTableAnnotationComposer,
+    $$CardDailyUsageTableTableCreateCompanionBuilder,
+    $$CardDailyUsageTableTableUpdateCompanionBuilder,
+    (
+      CardDailyUsageTableData,
+      BaseReferences<_$AppDatabase, $CardDailyUsageTableTable,
+          CardDailyUsageTableData>
+    ),
+    CardDailyUsageTableData,
+    PrefetchHooks Function()>;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -19034,4 +19702,6 @@ class $AppDatabaseManager {
           _db, _db.resellerSettlementsTable);
   $$CardSalesTableTableTableManager get cardSalesTable =>
       $$CardSalesTableTableTableManager(_db, _db.cardSalesTable);
+  $$CardDailyUsageTableTableTableManager get cardDailyUsageTable =>
+      $$CardDailyUsageTableTableTableManager(_db, _db.cardDailyUsageTable);
 }

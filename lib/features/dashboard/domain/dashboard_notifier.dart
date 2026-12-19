@@ -14,6 +14,8 @@ class DashboardKpiData {
   final double totalSalesAmount;
   final double todaySalesAmount;
   final int todayBytesUsed;
+  final int todayCardsCount;
+  final double totalPaymentsAmount;
   final int generatedLast30Days;
   final int soldCardsCount;
   final int remainingCardsCount;
@@ -22,6 +24,8 @@ class DashboardKpiData {
     this.totalSalesAmount = 0.0,
     this.todaySalesAmount = 0.0,
     this.todayBytesUsed = 0,
+    this.todayCardsCount = 0,
+    this.totalPaymentsAmount = 0.0,
     this.generatedLast30Days = 0,
     this.soldCardsCount = 0,
     this.remainingCardsCount = 0,
@@ -39,24 +43,70 @@ final dashboardKpiProvider =
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
 
+    // 1. Load profile prices so observations with updated prices reflect accurate amounts
+    final priceRows = await (db.select(db.profilePricesTable)
+          ..where((t) => t.connectionId.equals(connId)))
+        .get();
+    final profilePrices = <String, double>{
+      for (final p in priceRows) p.profileName: p.price,
+    };
+
+    // 2. Recorded explicit card sales + manual payments
     final sales = await (db.select(db.cardSalesTable)
           ..where((t) => t.connectionId.equals(connId)))
         .get();
-    final totalSales = sales.fold<double>(0.0, (acc, s) => acc + s.price);
+    final recordedTotalSales =
+        sales.fold<double>(0.0, (acc, s) => acc + s.price);
     final soldCount = sales.length;
+    final todayRecordedSales =
+        sales.where((s) => !s.soldAt.isBefore(todayStart)).toList();
+    final todayRecordedUsernames =
+        todayRecordedSales.map((s) => s.username).toSet();
 
-    // Today's usage observations (sales value & GB used)
-    final todayObs = await (db.select(db.usageObservationsTable)
-          ..where((t) =>
-              t.connectionId.equals(connId) &
-              t.firstSeenAt.isBiggerOrEqualValue(todayStart)))
+    final payments = await (db.select(db.paymentsTable)
+          ..where((t) => t.connectionId.equals(connId)))
+        .get();
+    final totalPayments =
+        payments.fold<double>(0.0, (acc, p) => acc + p.amount);
+
+    // 3. Confirmed usage observations (never let undated legacy imports inflate today's income)
+    final allObs = await (db.select(db.usageObservationsTable)
+          ..where((t) => t.connectionId.equals(connId)))
         .get();
 
-    double todaySales = 0.0;
+    double todaySales =
+        todayRecordedSales.fold<double>(0.0, (acc, s) => acc + s.price);
+    int todayCardsCount = todayRecordedSales.length;
+    double confirmedAllTimeSales = 0.0;
+
+    for (final obs in allObs) {
+      final price = profilePrices[obs.profile] ?? obs.unitPrice;
+      if (!obs.dateIsApproximate) {
+        confirmedAllTimeSales += price;
+        if (!obs.firstSeenAt.isBefore(todayStart) &&
+            !todayRecordedUsernames.contains(obs.cardName)) {
+          todaySales += price;
+          todayCardsCount++;
+        }
+      }
+    }
+
+    // 4. Exact today's GB usage from per-day session buckets stored in cardDailyUsageTable
+    final todayUsageRows = await (db.select(db.cardDailyUsageTable)
+          ..where((t) =>
+              t.connectionId.equals(connId) & t.date.equals(todayStart)))
+        .get();
+
     int todayBytes = 0;
-    for (final obs in todayObs) {
-      todaySales += obs.unitPrice;
-      todayBytes += obs.bytesIn + obs.bytesOut;
+    for (final todayRow in todayUsageRows) {
+      todayBytes += todayRow.downloadedBytes + todayRow.uploadedBytes;
+    }
+    if (todayBytes == 0) {
+      for (final obs in allObs) {
+        if (!obs.dateIsApproximate && !obs.firstSeenAt.isBefore(todayStart)) {
+          todayBytes += obs.bytesIn + obs.bytesOut;
+        }
+      }
     }
 
     final thirtyDaysAgo = now.subtract(const Duration(days: 30));
@@ -69,11 +119,15 @@ final dashboardKpiProvider =
         batches.fold<int>(0, (acc, b) => acc + b.quantity);
 
     final remaining = (generatedCount - soldCount).clamp(0, 999999);
+    final effectiveTotalSales =
+        recordedTotalSales > 0 ? recordedTotalSales : confirmedAllTimeSales;
 
     return DashboardKpiData(
-      totalSalesAmount: totalSales,
+      totalSalesAmount: effectiveTotalSales,
       todaySalesAmount: todaySales,
       todayBytesUsed: todayBytes,
+      todayCardsCount: todayCardsCount,
+      totalPaymentsAmount: totalPayments,
       generatedLast30Days: generatedCount,
       soldCardsCount: soldCount,
       remainingCardsCount: remaining,
@@ -105,6 +159,7 @@ class DashboardState {
   final double currentTxMbps;
   final bool isLoading;
   final bool isConnected;
+  final String? errorMessage;
   final String? selectedInterface;
   final List<String> availableInterfaces;
 
@@ -121,6 +176,7 @@ class DashboardState {
     this.currentTxMbps = 0.0,
     this.isLoading = false,
     this.isConnected = false,
+    this.errorMessage,
     this.selectedInterface,
     this.availableInterfaces = const [],
   });
@@ -138,6 +194,8 @@ class DashboardState {
     double? currentTxMbps,
     bool? isLoading,
     bool? isConnected,
+    String? errorMessage,
+    bool clearError = false,
     String? selectedInterface,
     List<String>? availableInterfaces,
   }) {
@@ -154,6 +212,7 @@ class DashboardState {
       currentTxMbps: currentTxMbps ?? this.currentTxMbps,
       isLoading: isLoading ?? this.isLoading,
       isConnected: isConnected ?? this.isConnected,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       selectedInterface: selectedInterface ?? this.selectedInterface,
       availableInterfaces: availableInterfaces ?? this.availableInterfaces,
     );
@@ -167,6 +226,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   double _timeCounter = 0;
 
   bool _pollingPaused = false;
+  bool _refreshInProgress = false;
 
   DashboardNotifier(this._ref, this._repo) : super(DashboardState()) {
     initDashboard();
@@ -193,20 +253,26 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   void _startPolling() {
     if (_pollingPaused) return;
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!_pollingPaused) {
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!_pollingPaused && !_refreshInProgress) {
         refreshMetrics(silent: true);
       }
     });
   }
 
   Future<void> refreshMetrics({bool silent = false}) async {
+    if (_refreshInProgress) return;
+    _refreshInProgress = true;
     if (!silent) state = state.copyWith(isLoading: true);
 
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) {
-        state = state.copyWith(isLoading: false, isConnected: false);
+        state = state.copyWith(
+          isLoading: false,
+          isConnected: false,
+          errorMessage: 'لا توجد جلسة راوتر نشطة',
+        );
         return;
       }
 
@@ -277,9 +343,16 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
         selectedInterface: currentInterface,
         isConnected: true,
         isLoading: false,
+        clearError: true,
       );
-    } catch (_) {
-      state = state.copyWith(isLoading: false, isConnected: false);
+    } catch (error) {
+      state = state.copyWith(
+        isLoading: false,
+        isConnected: false,
+        errorMessage: 'تعذر تحديث حالة الراوتر: ${error.toString()}',
+      );
+    } finally {
+      _refreshInProgress = false;
     }
   }
 

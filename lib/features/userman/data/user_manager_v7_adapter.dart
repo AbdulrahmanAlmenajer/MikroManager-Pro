@@ -130,7 +130,7 @@ class UserManagerV7Adapter {
     return res.data;
   }
 
-  /// Fetch active or all sessions
+  /// Fetch active or all sessions with lean proplist to minimize MikroTik CPU & bandwidth
   Future<List<Map<String, dynamic>>> getSessions(
       {bool activeOnly = false}) async {
     final cmd = ['/user-manager/session/print'];
@@ -138,10 +138,10 @@ class UserManagerV7Adapter {
       cmd.add('?active=true');
     }
     const proplist =
-        '.id,user,started,ended,active,uptime,download,upload,status,terminate-cause,calling-station-id,user-address,nas-ip-address';
+        '.id,user,started,ended,active,uptime,download,upload,calling-station-id,user-address';
     final res = await client.executeSentence(
       withProplist(cmd, proplist),
-      commandTimeout: _kUmQueryTimeout,
+      commandTimeout: const Duration(seconds: 120),
     );
     if (!res.isSuccess) {
       throw RouterOsProtocolException(

@@ -3,6 +3,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/session/router_session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../hotspot/domain/hotspot_notifier.dart';
 import '../../reports/domain/reports_notifier.dart';
 import '../../routers/domain/active_router_provider.dart';
@@ -194,8 +196,26 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
         isFromCache: false,
       );
 
-      final users = await _repo.getUsers(adapter);
-      final sessions = await _repo.getSessions(adapter);
+      // Fetch users and active sessions independently so a slow/timeout session
+      // query never wipes out thousands of successfully fetched users, and use
+      // activeOnly: true to protect MikroTik CPU on routers with 20k+ cards.
+      List<Map<String, dynamic>> users = const [];
+      List<Map<String, dynamic>> sessions = const [];
+      String? partialWarning;
+
+      try {
+        users = await _repo.getUsers(adapter);
+      } catch (e) {
+        partialWarning = 'تعذر جلب الكروت من الراوتر: $e';
+      }
+
+      try {
+        sessions = await _repo.getSessions(adapter, activeOnly: true);
+      } catch (e) {
+        final msg = 'تعذر جلب الجلسات النشطة: $e';
+        partialWarning =
+            partialWarning == null ? msg : '$partialWarning • $msg';
+      }
 
       // Map active sessions
       final Set<String> activeUsernames = {};
@@ -286,6 +306,7 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
         parsedProfiles: parsedProfiles,
         parsedUsers: parsedCards,
         isLoading: false,
+        errorMessage: partialWarning,
         diagnosticStatus: diagnosticStatus,
         diagnosticDetails: diagnosticDetails,
         isFromCache: false,
@@ -401,6 +422,14 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
     String? customer,
     String? comment,
   }) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canAddVouchers) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.addCards),
+      );
+      return false;
+    }
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) return false;
@@ -427,6 +456,14 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
   }
 
   Future<bool> removeUser(String id, String username) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canDeleteData) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.deleteData),
+      );
+      return false;
+    }
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) return false;
@@ -445,6 +482,14 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
   }
 
   Future<bool> kickSession(String id, String username) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canModifyData) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.modifyData),
+      );
+      return false;
+    }
     try {
       final adapter = await _ref.read(activeAdapterProvider.future);
       if (adapter == null) return false;

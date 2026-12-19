@@ -119,6 +119,42 @@ class CardDiagnosisResult {
   });
 }
 
+class DailySessionBucket {
+  final DateTime date; // normalized yyyy-MM-dd (00:00)
+  final String cardName;
+  final String cardType;
+  final int downloadedBytes;
+  final int uploadedBytes;
+  final int uptimeSeconds;
+
+  const DailySessionBucket({
+    required this.date,
+    required this.cardName,
+    this.cardType = 'usermanager',
+    required this.downloadedBytes,
+    required this.uploadedBytes,
+    required this.uptimeSeconds,
+  });
+
+  int get totalBytes => downloadedBytes + uploadedBytes;
+}
+
+class UserManSyncBundle {
+  final List<SubscriberModel> subscribers;
+  final List<DailySessionBucket> dailySessionBuckets;
+  final int fetchedSessionsCount;
+  final bool sessionsFallbackToActiveOnly;
+  final String? sessionErrorMessage;
+
+  const UserManSyncBundle({
+    required this.subscribers,
+    this.dailySessionBuckets = const [],
+    this.fetchedSessionsCount = 0,
+    this.sessionsFallbackToActiveOnly = false,
+    this.sessionErrorMessage,
+  });
+}
+
 class SubscribersRepository {
   final AuditLogger _auditLogger;
 
@@ -277,12 +313,48 @@ class SubscribersRepository {
     List<Map<String, dynamic>>? preloadedUsers,
     List<Map<String, dynamic>>? preloadedSessions,
   }) async {
+    final bundle = await getUserManSubscribersWithSessions(
+      adapter,
+      knownAps: knownAps,
+      macToInterface: macToInterface,
+      ipToMac: ipToMac,
+      cachedMacToAp: cachedMacToAp,
+      preloadedUsers: preloadedUsers,
+      preloadedSessions: preloadedSessions,
+    );
+    return bundle.subscribers;
+  }
+
+  /// Full User Manager sync returning both subscriber records and exact per-day
+  /// session byte buckets (used to calculate real daily/yesterday/weekly/monthly GB).
+  Future<UserManSyncBundle> getUserManSubscribersWithSessions(
+    RouterOsAdapter adapter, {
+    List<ApDevicesTableData> knownAps = const [],
+    Map<String, String> macToInterface = const {},
+    Map<String, String> ipToMac = const {},
+    Map<String, ApDevicesTableData> cachedMacToAp = const {},
+    List<Map<String, dynamic>>? preloadedUsers,
+    List<Map<String, dynamic>>? preloadedSessions,
+  }) async {
     final usersRes = preloadedUsers ?? await adapter.getUserManagerUsers();
     List<Map<String, dynamic>> sessionsRes = const [];
+    bool sessionsFallbackToActiveOnly = false;
+    String? sessionErrorMessage;
     try {
-      sessionsRes = preloadedSessions ?? await adapter.getUserManagerSessions();
-    } catch (_) {
-      sessionsRes = const [];
+      // Always fetch full session table with lean proplist so Today, Yesterday,
+      // Weekly, Monthly, and Yearly dates & GB totals are real. Fall back to activeOnly
+      // ONLY if the router rejects or times out on the full table.
+      sessionsRes = preloadedSessions ??
+          await adapter.getUserManagerSessions(activeOnly: false);
+    } catch (e) {
+      sessionsFallbackToActiveOnly = true;
+      sessionErrorMessage = e.toString();
+      try {
+        sessionsRes = await adapter.getUserManagerSessions(activeOnly: true);
+      } catch (e2) {
+        sessionErrorMessage = '${e.toString()} | ${e2.toString()}';
+        sessionsRes = const [];
+      }
     }
 
     // Active Hotspot map supplements real-time IP/MAC for UM RADIUS hotspot sessions
@@ -290,15 +362,17 @@ class SubscribersRepository {
     try {
       final hsActive = await adapter.getHotspotActive();
       for (final h in hsActive) {
-        final uname = h['user']?.toString() ?? '';
+        final uname = (h['user']?.toString() ?? '').trim();
         if (uname.isNotEmpty) hotspotActiveMap[uname] = h;
       }
     } catch (_) {}
 
-    // Aggregate all sessions (active + historical) per username
+    // Aggregate all sessions (active + historical) per username AND per-day buckets
     final Map<String, _UmSessionAggregate> sessionAggMap = {};
+    final Map<String, _DailyBucketMut> dailyBucketsMap = {};
     for (final s in sessionsRes) {
-      final uname = s['user']?.toString() ?? '';
+      final uname =
+          (s['user']?.toString() ?? s['username']?.toString() ?? '').trim();
       if (uname.isEmpty) continue;
 
       final agg = sessionAggMap.putIfAbsent(uname, () => _UmSessionAggregate());
@@ -315,10 +389,14 @@ class SubscribersRepository {
       }
 
       final startDt = MikrotikDateParser.parseDateTime(
-        s['from-time']?.toString() ?? s['started']?.toString(),
+        s['from-time']?.toString() ??
+            s['started']?.toString() ??
+            s['start-time']?.toString(),
       );
       final endDt = MikrotikDateParser.parseDateTime(
-        s['till-time']?.toString() ?? s['ended']?.toString(),
+        s['till-time']?.toString() ??
+            s['ended']?.toString() ??
+            s['end-time']?.toString(),
       );
 
       if (startDt != null) {
@@ -336,10 +414,25 @@ class SubscribersRepository {
       }
 
       final uptimeStr = s['uptime']?.toString() ?? '';
+      final sessionUptimeSec = MikrotikDateParser.parseUptimeSeconds(uptimeStr);
       if (uptimeStr.isNotEmpty) {
-        agg.totalUptimeSeconds +=
-            MikrotikDateParser.parseUptimeSeconds(uptimeStr);
+        agg.totalUptimeSeconds += sessionUptimeSec;
         agg.latestUptime = uptimeStr;
+      }
+
+      // Attribute this session's exact download/upload to its calendar day
+      final sessionDayRef = endDt ?? startDt ?? (isActiveSession ? DateTime.now() : null);
+      if (sessionDayRef != null && (dl > 0 || ul > 0 || sessionUptimeSec > 0)) {
+        final dayOnly =
+            DateTime(sessionDayRef.year, sessionDayRef.month, sessionDayRef.day);
+        final key = '${dayOnly.millisecondsSinceEpoch}|$uname';
+        final bucket = dailyBucketsMap.putIfAbsent(
+          key,
+          () => _DailyBucketMut(date: dayOnly, cardName: uname),
+        );
+        bucket.downloadedBytes += dl;
+        bucket.uploadedBytes += ul;
+        bucket.uptimeSeconds += sessionUptimeSec;
       }
 
       final sMac = (s['calling-station-id']?.toString() ?? '').trim();
@@ -367,8 +460,10 @@ class SubscribersRepository {
       } catch (_) {}
     }
 
-    return usersRes.map((u) {
-      final name = u['username']?.toString() ?? u['name']?.toString() ?? '';
+    final now = DateTime.now();
+    final subscribers = usersRes.map((u) {
+      final name =
+          (u['username']?.toString() ?? u['name']?.toString() ?? '').trim();
       final agg = sessionAggMap[name];
       final hsActive = hotspotActiveMap[name];
 
@@ -415,6 +510,24 @@ class SubscribersRepository {
       );
 
       final isActive = (agg?.isActive ?? false) || (hsActive != null);
+      final userLastSeen =
+          MikrotikDateParser.parseDateTime(u['last-seen']?.toString());
+      final effectiveLastUsed = agg?.lastSeen ?? userLastSeen;
+      // Resolve first-use timestamp from RouterOS evidence in strict priority:
+      // 1) Earliest session `from-time` / `started`
+      // 2) RouterOS v6 `last-seen` (minus uptime)
+      // 3) Currently active online card (`now - uptime`)
+      DateTime? effectiveFirstUsed = agg?.firstStarted;
+      if (effectiveFirstUsed == null && userLastSeen != null) {
+        final upSec = MikrotikDateParser.parseUptimeSeconds(effectiveUptime);
+        effectiveFirstUsed = upSec > 0
+            ? userLastSeen.subtract(Duration(seconds: upSec))
+            : userLastSeen;
+      } else if (effectiveFirstUsed == null && isActive) {
+        final upSec = MikrotikDateParser.parseUptimeSeconds(effectiveUptime);
+        effectiveFirstUsed =
+            upSec > 0 ? now.subtract(Duration(seconds: upSec)) : now;
+      }
 
       return SubscriberModel(
         id: u['.id']?.toString() ?? '',
@@ -431,12 +544,30 @@ class SubscribersRepository {
         bytesIn: effectiveIn,
         bytesOut: effectiveOut,
         comment: comment,
-        firstUsedAt: agg?.firstStarted,
-        lastUsedAt: agg?.lastSeen,
+        firstUsedAt: effectiveFirstUsed,
+        lastUsedAt: effectiveLastUsed,
         apId: apMatch?.id,
         apName: apMatch?.name,
       );
     }).toList();
+
+    final dailyBuckets = dailyBucketsMap.values
+        .map((b) => DailySessionBucket(
+              date: b.date,
+              cardName: b.cardName,
+              downloadedBytes: b.downloadedBytes,
+              uploadedBytes: b.uploadedBytes,
+              uptimeSeconds: b.uptimeSeconds,
+            ))
+        .toList();
+
+    return UserManSyncBundle(
+      subscribers: subscribers,
+      dailySessionBuckets: dailyBuckets,
+      fetchedSessionsCount: sessionsRes.length,
+      sessionsFallbackToActiveOnly: sessionsFallbackToActiveOnly,
+      sessionErrorMessage: sessionErrorMessage,
+    );
   }
 
   ApDevicesTableData? _resolveApForClient({
@@ -774,4 +905,14 @@ class _UmSessionAggregate {
     if (m > 0) return '${m}m${s}s';
     return '${s}s';
   }
+}
+
+class _DailyBucketMut {
+  final DateTime date;
+  final String cardName;
+  int downloadedBytes = 0;
+  int uploadedBytes = 0;
+  int uptimeSeconds = 0;
+
+  _DailyBucketMut({required this.date, required this.cardName});
 }

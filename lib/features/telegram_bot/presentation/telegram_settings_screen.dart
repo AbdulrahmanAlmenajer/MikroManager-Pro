@@ -70,7 +70,7 @@ class _TelegramSettingsScreenState extends ConsumerState<TelegramSettingsScreen>
           tabs: const [
             Tab(icon: Icon(Icons.send_rounded), text: 'بيانات البوت'),
             Tab(icon: Icon(Icons.security), text: 'DHCP الدخيل'),
-            Tab(icon: Icon(Icons.bedtime_outlined), text: 'الهدوء & Netwatch'),
+            Tab(icon: Icon(Icons.bedtime_outlined), text: 'الهدوء والمراقبة'),
           ],
         ),
       ),
@@ -300,8 +300,8 @@ class _TelegramSettingsScreenState extends ConsumerState<TelegramSettingsScreen>
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.cardBackground,
-                foregroundColor: AppColors.cyanAccent,
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
               ),
               onPressed: session == null || state.isScanningDhcp
                   ? null
@@ -611,8 +611,8 @@ class _TelegramSettingsScreenState extends ConsumerState<TelegramSettingsScreen>
 
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.cardBackground,
-                      foregroundColor: AppColors.cyanAccent,
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
                     ),
                     onPressed: () {
                       final alertsRepo = ref.read(alertsRepositoryProvider);

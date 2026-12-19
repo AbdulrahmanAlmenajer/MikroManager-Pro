@@ -48,4 +48,20 @@ class NativeComputeEngine {
     required String charset,
   }) =>
       null;
+
+  /// Aggregates `(dayEpoch, dlBytes, ulBytes)` rows into unique day totals.
+  static Map<int, int> bucketSessionsByDay({
+    required List<int> dayEpochs,
+    required List<int> dlBytes,
+    required List<int> ulBytes,
+  }) {
+    final result = <int, int>{};
+    for (var i = 0; i < dayEpochs.length; i++) {
+      final sum = (dlBytes[i] > 0 ? dlBytes[i] : 0) +
+          (ulBytes[i] > 0 ? ulBytes[i] : 0);
+      if (sum <= 0) continue;
+      result[dayEpochs[i]] = (result[dayEpochs[i]] ?? 0) + sum;
+    }
+    return result;
+  }
 }

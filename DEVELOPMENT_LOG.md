@@ -11,8 +11,8 @@
 | **المرحلة 0** | تثبيت خط الأساس في Git | تثبيت النسخة الحالية المستقرة (محرك Rust، إصلاحات التقارير v6/v7، صلاحيات القراءة فقط، نقاط البث المتقدمة، والاختبارات 34/34) كـ Commit أساسي نظيف | مكتمل |
 | **المرحلة 1 (P0)** | خدمة الخلفية الأمامية (`Foreground Service`) + `WakeLock` + تقسيم البناء (`Split ABI`) | إنشاء `MikroOperationService.kt` بنوع `dataSync` مع إشعار تقدم حي، إضافة `wakelock_plus` و`BackgroundOperationService` وربطهما بالتقارير وتوليد الكروت، وتحديث Gradle لإنتاج `MikroManager-Pro-arm64-v8a.apk` بحجم مضغوط | مكتمل |
 | **المرحلة 2 (P1)** | القفل بالبصمة + تصدير Excel (`.xlsx`) + مشاركة كرت سريع كصورة | تفعيل `allowBackup=false` + `local_auth` + `BiometricLockService` في الإعدادات وبوابة التطبيق، وبناء `ExcelExportHelper` (متعدد الأوراق RTL) في التقارير والكروت، وبطاقة مشاركة/بيع سريع كصورة PNG عبر `share_plus` | مكتمل |
-| **المرحلة 3 (P2)** | توسيع محرك Rust للجلسات + محرر صفحة الهوتسبوت + QR ذكي + التحديث الذاتي | إضافة دالة Rust `mm_bucket_sessions_by_day` وإعادة بناء مكتبات `.so` للثلاث معماريات، ترقية شاشة الهوتسبوت بمحرر HTML/CSS مدمج، إضافة QR تسجيل الدخول التلقائي في PDF، وخدمة فحص التحديثات الآمنة `AppUpdateService` | قيد التنفيذ |
-| **المرحلة 4 (P3)** | تجربة تحميل `Shimmer` + التحقق النهائي وبناء نسخ الـ APK المقسّمة | إضافة مكونات `Shimmer` للواجهات الرئيسية، تشغيل `flutter analyze` و`cargo test` و`flutter test` كاملة، تحديث نسخة الويب الحية، وبناء `MikroManager-Pro-arm64-v8a.apk` والتحقق من انخفاض الحجم | قيد التخطيط |
+| **المرحلة 3 (P2)** | توسيع محرك Rust للجلسات + محرر صفحة الهوتسبوت + QR ذكي + التحديث الذاتي | إضافة دالة Rust `mm_bucket_sessions_by_day` وإعادة بناء مكتبات `.so` للثلاث معماريات، ترقية شاشة الهوتسبوت بمحرر HTML/CSS مدمج، إضافة QR تسجيل الدخول التلقائي في PDF، وخدمة فحص التحديثات الآمنة `AppUpdateService` | مكتمل |
+| **المرحلة 4 (P3)** | تجربة تحميل `Shimmer` + التحقق النهائي وبناء نسخ الـ APK المقسّمة | إضافة مكونات `Shimmer` للواجهات الرئيسية، تشغيل `flutter analyze` و`cargo test` و`flutter test` كاملة، تحديث نسخة الويب الحية، وبناء `MikroManager-Pro-arm64-v8a.apk` والتحقق من انخفاض الحجم | قيد التنفيذ |
 
 ---
 
@@ -58,5 +58,21 @@
   - `lib/features/vouchers/presentation/quick_share_card_sheet.dart` (جديد) + `lib/features/userman/presentation/userman_screen.dart`: نافذة مشاركة/بيع سريع للكرت كصورة PNG عالية الدقة (مع رمز QR ذكي) أو كنص عبر واتساب/تيليجرام مع تسجيل اختياري فوري في سجل المبيعات.
   - `test/phase1_phase2_features_test.dart` (جديد): اختبارات آلية لـ `BackgroundOperationService` و`ExcelExportHelper` و`buildSmartCardQrPayload`.
 - **نتيجة التحقق:** `dart analyze` = `No issues found!` | `test/phase1_phase2_features_test.dart` = **4/4 ناجح**.
+
+---
+
+### المرحلة 3 (P2) — توسيع محرك Rust v1.1.0 + محرر صفحة الهوتسبوت + QR ذكي + التحديث الذاتي
+- **التاريخ:** 2026-12-20
+- **Commit المرحلة السابقة:** `6c777f2`
+- **الملفات المضافة / المعدّلة:**
+  - `rust/mikromanager_core/src/lib.rs`: الترقية إلى `ABI v1.1.0 (110)` وإضافة دالة `mm_bucket_sessions_by_day` لتجميع الجلسات حسب اليوم بأداء فائق (`BTreeMap`) مع اختبارات وحدة داخل Rust.
+  - `scripts/build_rust_android.ps1` + `android/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libmikromanager_core.so`: إعادة بناء المكتبات الأصلية الثلاث مباشرة عبر Android NDK.
+  - `lib/core/native/native_compute_engine_native.dart` و`native_compute_engine_web.dart`: ربط `NativeComputeEngine.bucketSessionsByDay` مع رجوع آمن لـ Dart على الويب.
+  - `lib/core/utils/pdf_generator_helper.dart`: تصحيح وتطوير روابط QR داخل كروت PDF عبر `buildHotspotQrUrl` لاستخدام رابط تسجيل الدخول الحقيقي في MikroTik (`/login?username=...&password=...`) ونطاق الهوتسبوت المحفوظ في الإعدادات.
+  - `lib/features/hotspot/presentation/hotspot_login_preview_screen.dart`: ترقية الشاشة إلى **استوديو ومحرر صفحة الهوتسبوت** (معاينة مرئية + محرر HTML/CSS حي + تصدير قالب `hotspot_login_template.zip` جاهز للرفع إلى الراوتر).
+  - `lib/core/services/app_update_service.dart` (جديد) + `lib/features/settings/presentation/settings_screen.dart`: خدمة فحص التحديثات الآمنة `AppUpdateService` مع زر **"التحقق من التحديثات"** في الإعدادات.
+  - `test/phase3_features_test.dart` (جديد): اختبارات آلية لتجميع الجلسات، روابط QR للدخول التلقائي، وتحليل ملف التحديث JSON.
+- **نتيجة التحقق:** بناء Rust للـ 3 معماريات = ناجح | `test/phase3_features_test.dart` = **3/3 ناجح**.
+
 
 

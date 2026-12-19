@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../database/app_database.dart';
+import '../security/secure_storage_service.dart';
 import 'local_file_helper.dart';
 
 class VoucherCardData {
@@ -62,11 +63,31 @@ class PdfGeneratorHelper {
   static pw.Font? _cachedBoldFont;
   static Uint8List? _cachedRegularBytes;
   static Uint8List? _cachedBoldBytes;
+  static String? _cachedHotspotLoginDns;
 
   static pw.ThemeData get resolvedTheme => _resolveTheme();
 
+  /// Builds a real MikroTik Hotspot auto-login QR URL using the configured
+  /// DNS/IP (from Settings -> رابط الدخول التلقائي في رمز QR), falling back
+  /// to standard `http://login.hotspot/login?username=...&password=...`.
+  static String buildHotspotQrUrl(VoucherCardData voucher, {String? loginDns}) {
+    final rawDns = (loginDns ?? _cachedHotspotLoginDns ?? '').trim();
+    final base = rawDns.isEmpty
+        ? 'http://login.hotspot'
+        : (rawDns.startsWith('http://') || rawDns.startsWith('https://')
+            ? rawDns.replaceAll(RegExp(r'/$'), '')
+            : 'http://$rawDns');
+    final u = Uri.encodeComponent(voucher.username);
+    final p = Uri.encodeComponent(
+        voucher.password.isNotEmpty ? voucher.password : voucher.username);
+    return '$base/login?username=$u&password=$p';
+  }
+
   /// Loads and caches Cairo font for Arabic PDF generation
   static Future<void> ensureFontsLoaded() async {
+    try {
+      _cachedHotspotLoginDns = await SecureStorageService.getHotspotLoginDns();
+    } catch (_) {}
     if (_cachedRegularFont != null && _cachedBoldFont != null) return;
     try {
       final regData = await rootBundle.load('assets/fonts/Cairo-Regular.ttf');
@@ -507,8 +528,7 @@ class PdfGeneratorHelper {
         ((template?.titleFontSize ?? 10.0) * scaleFactor).clamp(6.0, 15.0);
     final qrDim = (cellHeight * 0.30).clamp(16.0, 40.0);
 
-    final qrData =
-        'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
+    final qrData = buildHotspotQrUrl(voucher);
 
     return pw.Container(
       decoration: pw.BoxDecoration(
@@ -792,8 +812,7 @@ class PdfGeneratorHelper {
       children: visibleRows,
     );
 
-    final qrData =
-        'http://login.hotspot/?user=${voucher.username}&pass=${voucher.password}';
+    final qrData = buildHotspotQrUrl(voucher);
     final qrSize = (cellHeight * 0.42).clamp(24.0, 44.0);
 
     return pw.Container(

@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::slice;
 
-/// Returns engine ABI version (100 = v1.0.0).
+/// Returns engine ABI version (110 = v1.1.0 with daily session bucketing).
 #[no_mangle]
 pub extern "C" fn mm_engine_version() -> u32 {
-    100
+    110
 }
 
 /// Allocates a zeroed `i64` buffer of `len` elements for FFI callers.
@@ -194,4 +194,116 @@ pub unsafe extern "C" fn mm_generate_unique_codes(
     }
 
     cursor
+}
+
+/// Aggregates arbitrary `(day_epoch, dl_bytes, ul_bytes)` session rows into sorted
+/// unique calendar-day totals (`out_days`, `out_totals`) in native Rust.
+/// Returns the number of unique days written (up to `out_cap`).
+#[no_mangle]
+pub unsafe extern "C" fn mm_bucket_sessions_by_day(
+    day_epochs: *const i64,
+    dl_bytes: *const i64,
+    ul_bytes: *const i64,
+    len: usize,
+    out_days: *mut i64,
+    out_totals: *mut i64,
+    out_cap: usize,
+) -> usize {
+    if day_epochs.is_null()
+        || dl_bytes.is_null()
+        || ul_bytes.is_null()
+        || out_days.is_null()
+        || out_totals.is_null()
+        || len == 0
+        || out_cap == 0
+    {
+        return 0;
+    }
+
+    let days = slice::from_raw_parts(day_epochs, len);
+    let dls = slice::from_raw_parts(dl_bytes, len);
+    let uls = slice::from_raw_parts(ul_bytes, len);
+
+    let mut buckets: BTreeMap<i64, i64> = BTreeMap::new();
+    for i in 0..len {
+        let sum = dls[i].max(0).saturating_add(uls[i].max(0));
+        if sum == 0 {
+            continue;
+        }
+        let entry = buckets.entry(days[i]).or_insert(0);
+        *entry = entry.saturating_add(sum);
+    }
+
+    let out_d = slice::from_raw_parts_mut(out_days, out_cap);
+    let out_t = slice::from_raw_parts_mut(out_totals, out_cap);
+    let mut written = 0usize;
+    for (day, total) in buckets {
+        if written >= out_cap {
+            break;
+        }
+        out_d[written] = day;
+        out_t[written] = total;
+        written += 1;
+    }
+    written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_period_bytes_and_bucketing() {
+        let days = [1000i64, 2000, 1000, 3000];
+        let dl = [100i64, 250, 50, 400];
+        let ul = [20i64, 50, 10, 100];
+
+        unsafe {
+            let total = mm_aggregate_period_bytes(
+                days.as_ptr(),
+                dl.as_ptr(),
+                ul.as_ptr(),
+                days.len(),
+                1000,
+                2000,
+            );
+            assert_eq!(total, 480);
+
+            let mut out_d = [0i64; 4];
+            let mut out_t = [0i64; 4];
+            let n = mm_bucket_sessions_by_day(
+                days.as_ptr(),
+                dl.as_ptr(),
+                ul.as_ptr(),
+                days.len(),
+                out_d.as_mut_ptr(),
+                out_t.as_mut_ptr(),
+                4,
+            );
+            assert_eq!(n, 3);
+            assert_eq!(out_d[..3], [1000, 2000, 3000]);
+            assert_eq!(out_t[..3], [180, 300, 500]);
+        }
+    }
+
+    #[test]
+    fn test_unique_code_generation() {
+        let charset = b"0123456789";
+        let mut out = vec![0u8; 50 * 9];
+        unsafe {
+            let written = mm_generate_unique_codes(
+                123456,
+                50,
+                8,
+                charset.as_ptr(),
+                charset.len(),
+                out.as_mut_ptr(),
+                out.len(),
+            );
+            assert_eq!(written, 50 * 9);
+            let text = std::str::from_utf8(&out[..written]).unwrap();
+            let codes: HashSet<&str> = text.lines().collect();
+            assert_eq!(codes.len(), 50);
+        }
+    }
 }

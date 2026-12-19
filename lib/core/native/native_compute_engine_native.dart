@@ -78,6 +78,25 @@ typedef _GenCodesDart = int Function(
   int outCap,
 );
 
+typedef _BucketSessionsNative = ffi.Size Function(
+  ffi.Pointer<ffi.Int64> dayEpochs,
+  ffi.Pointer<ffi.Int64> dlBytes,
+  ffi.Pointer<ffi.Int64> ulBytes,
+  ffi.Size len,
+  ffi.Pointer<ffi.Int64> outDays,
+  ffi.Pointer<ffi.Int64> outTotals,
+  ffi.Size outCap,
+);
+typedef _BucketSessionsDart = int Function(
+  ffi.Pointer<ffi.Int64> dayEpochs,
+  ffi.Pointer<ffi.Int64> dlBytes,
+  ffi.Pointer<ffi.Int64> ulBytes,
+  int len,
+  ffi.Pointer<ffi.Int64> outDays,
+  ffi.Pointer<ffi.Int64> outTotals,
+  int outCap,
+);
+
 /// Native Rust FFI bridge (`rust/mikromanager_core`) with automatic graceful
 /// fallback to pure Dart when running on hosts without a bundled native binary.
 class NativeComputeEngine {
@@ -90,6 +109,7 @@ class NativeComputeEngine {
   static _AggregateBytesDart? _aggregateBytesFn;
   static _AggregateSalesDart? _aggregateSalesFn;
   static _GenCodesDart? _genCodesFn;
+  static _BucketSessionsDart? _bucketSessionsFn;
 
   static void _ensureLoaded() {
     if (_attemptedLoad) return;
@@ -121,6 +141,13 @@ class NativeComputeEngine {
             _AggregateSalesDart>('mm_aggregate_period_sales');
         _genCodesFn = lib.lookupFunction<_GenCodesNative, _GenCodesDart>(
             'mm_generate_unique_codes');
+        try {
+          _bucketSessionsFn =
+              lib.lookupFunction<_BucketSessionsNative, _BucketSessionsDart>(
+                  'mm_bucket_sessions_by_day');
+        } catch (_) {
+          _bucketSessionsFn = null;
+        }
       }
     } catch (_) {
       _lib = null;
@@ -306,5 +333,66 @@ class NativeComputeEngine {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Aggregates `(dayEpoch, dlBytes, ulBytes)` session rows into unique day totals
+  /// in native Rust (v1.1.0+) with automatic pure-Dart fallback.
+  static Map<int, int> bucketSessionsByDay({
+    required List<int> dayEpochs,
+    required List<int> dlBytes,
+    required List<int> ulBytes,
+  }) {
+    final len = dayEpochs.length;
+    if (len == 0) return const {};
+
+    _ensureLoaded();
+    final fn = _bucketSessionsFn;
+    final alloc = _allocI64;
+    final free = _freeI64;
+    if (fn != null && alloc != null && free != null) {
+      try {
+        final outCap = len < 4096 ? len : 4096;
+        final pDays = alloc(len);
+        final pDl = alloc(len);
+        final pUl = alloc(len);
+        final pOutDays = alloc(outCap);
+        final pOutTotals = alloc(outCap);
+        try {
+          if (pDays != ffi.nullptr &&
+              pDl != ffi.nullptr &&
+              pUl != ffi.nullptr &&
+              pOutDays != ffi.nullptr &&
+              pOutTotals != ffi.nullptr) {
+            pDays.asTypedList(len).setAll(0, dayEpochs);
+            pDl.asTypedList(len).setAll(0, dlBytes);
+            pUl.asTypedList(len).setAll(0, ulBytes);
+            final written =
+                fn(pDays, pDl, pUl, len, pOutDays, pOutTotals, outCap);
+            final daysView = pOutDays.asTypedList(written);
+            final totalsView = pOutTotals.asTypedList(written);
+            final map = <int, int>{};
+            for (var i = 0; i < written; i++) {
+              map[daysView[i]] = totalsView[i];
+            }
+            return map;
+          }
+        } finally {
+          free(pDays, len);
+          free(pDl, len);
+          free(pUl, len);
+          free(pOutDays, outCap);
+          free(pOutTotals, outCap);
+        }
+      } catch (_) {}
+    }
+
+    final result = <int, int>{};
+    for (var i = 0; i < len; i++) {
+      final sum = (dlBytes[i] > 0 ? dlBytes[i] : 0) +
+          (ulBytes[i] > 0 ? ulBytes[i] : 0);
+      if (sum <= 0) continue;
+      result[dayEpochs[i]] = (result[dayEpochs[i]] ?? 0) + sum;
+    }
+    return result;
   }
 }

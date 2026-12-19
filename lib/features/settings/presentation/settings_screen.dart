@@ -9,6 +9,8 @@ import '../../../core/constants/theme_provider.dart';
 import '../../../core/security/biometric_lock_service.dart';
 import '../../../core/security/secure_storage_service.dart';
 import '../../../core/services/app_exit_service.dart';
+import '../../../core/services/app_update_service.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -241,10 +243,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                   Text(
-                    'الإصدار 5.0.2 | معمارية Clean + Drift',
+                    'الإصدار ${AppUpdateService.currentVersionName} | Flutter AOT + Rust + Drift',
                     style: TextStyle(fontSize: 12, color: secondaryColor),
                   ),
                   const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => _showCheckUpdateDialog(context),
+                    icon: const Icon(Icons.system_update_outlined, size: 18),
+                    label: const Text('التحقق من التحديثات'),
+                  ),
+                  const SizedBox(height: 6),
                   Text(
                     'تطبيق متكامل لإدارة وتقارير اليوزر منجر والهوتسبوت وطباعة الكروت عبر RouterOS API و REST.',
                     textAlign: TextAlign.center,
@@ -290,6 +298,111 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showCheckUpdateDialog(BuildContext context) async {
+    final urlCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        bool checking = false;
+        String? statusMsg;
+        AppUpdateInfo? foundUpdate;
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            title: const Text('التحقق من التحديثات'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'الإصدار المثبّت حالياً: ${AppUpdateService.currentVersionName} (build ${AppUpdateService.currentVersionCode})',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: urlCtrl,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    labelText: 'رابط ملف التحديث (latest.json)',
+                    hintText: 'https://example.com/mikromanager/latest.json',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                if (statusMsg != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    statusMsg!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: foundUpdate?.hasUpdate == true
+                          ? AppColors.addGreen
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                if (foundUpdate?.hasUpdate == true &&
+                    foundUpdate!.downloadUrl.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      final uri = Uri.tryParse(foundUpdate!.downloadUrl);
+                      if (uri != null) {
+                        await launchUrl(uri,
+                            mode: LaunchMode.externalApplication);
+                      }
+                    },
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: Text('تحميل الإصدار ${foundUpdate!.versionName}'),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إغلاق'),
+              ),
+              ElevatedButton(
+                onPressed: checking
+                    ? null
+                    : () async {
+                        final rawUrl = urlCtrl.text.trim();
+                        if (rawUrl.isEmpty) {
+                          setDlgState(() =>
+                              statusMsg = 'يرجى إدخال رابط ملف التحديث JSON');
+                          return;
+                        }
+                        setDlgState(() {
+                          checking = true;
+                          statusMsg = 'جاري التحقق من الخادم...';
+                        });
+                        try {
+                          final info = await AppUpdateService.checkForUpdate(
+                              manifestUrl: rawUrl);
+                          setDlgState(() {
+                            checking = false;
+                            foundUpdate = info;
+                            statusMsg = info.hasUpdate
+                                ? 'يتوفر تحديث جديد (${info.versionName}): ${info.changelog}'
+                                : 'أنت تستخدم أحدث إصدار بالفعل (${AppUpdateService.currentVersionName}).';
+                          });
+                        } catch (e) {
+                          setDlgState(() {
+                            checking = false;
+                            statusMsg = 'تعذر الاتصال بخادم التحديث: $e';
+                          });
+                        }
+                      },
+                child: Text(checking ? 'جاري الفحص...' : 'فحص الآن'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    urlCtrl.dispose();
   }
 
   Future<void> _showHotspotDnsDialog(BuildContext context) async {

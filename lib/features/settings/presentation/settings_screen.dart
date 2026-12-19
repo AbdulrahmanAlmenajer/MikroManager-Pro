@@ -6,6 +6,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:blue_thermal_printer/blue_thermal_printer.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/theme_provider.dart';
+import '../../../core/security/biometric_lock_service.dart';
+import '../../../core/security/secure_storage_service.dart';
 import '../../../core/services/app_exit_service.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -119,7 +121,72 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Section 2: Integrations & Network Security
+          // Section 2: Security & Smart QR Settings
+          _buildSectionHeader('الأمان والخصوصية', Icons.shield_outlined),
+          Card(
+            child: Column(
+              children: [
+                Builder(
+                  builder: (context) {
+                    final lockState = ref.watch(biometricLockControllerProvider);
+                    return SwitchListTile(
+                      secondary: const CircleAvatar(
+                        backgroundColor: AppColors.primary,
+                        child: Icon(Icons.fingerprint_rounded,
+                            color: Colors.white),
+                      ),
+                      title: const Text('قفل التطبيق بالبصمة / رمز الجهاز'),
+                      subtitle: Text(
+                        lockState.isSupported
+                            ? 'حماية التقارير المالية وبيانات الراوتر عند فتح التطبيق'
+                            : 'غير مدعوم على هذه المنصة أو لم يتم إعداد قفل الجهاز',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      value: lockState.isEnabled,
+                      onChanged: lockState.isSupported
+                          ? (val) async {
+                              final ok = await ref
+                                  .read(
+                                      biometricLockControllerProvider.notifier)
+                                  .setEnabled(val);
+                              if (!context.mounted) return;
+                              final err = ref
+                                  .read(biometricLockControllerProvider)
+                                  .errorMessage;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(ok
+                                      ? (val
+                                          ? 'تم تفعيل قفل البصمة بنجاح'
+                                          : 'تم إيقاف قفل البصمة')
+                                      : (err ?? 'تعذر تغيير حالة قفل البصمة')),
+                                  backgroundColor:
+                                      ok ? AppColors.success : AppColors.danger,
+                                ),
+                              );
+                            }
+                          : null,
+                    );
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFF0D9488),
+                    child: Icon(Icons.qr_code_2_rounded, color: Colors.white),
+                  ),
+                  title: const Text('رابط الدخول التلقائي في رمز QR'),
+                  subtitle: const Text(
+                      'تعيين نطاق الهوتسبوت (مثل login.net) لتسجيل دخول العميل بالمسح'),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => _showHotspotDnsDialog(context),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Section 3: Integrations & Network Security
           _buildSectionHeader('التكامل والتنبيهات', Icons.hub_outlined),
           Card(
             child: Column(
@@ -223,6 +290,60 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showHotspotDnsDialog(BuildContext context) async {
+    final current = await SecureStorageService.getHotspotLoginDns() ?? '';
+    if (!context.mounted) return;
+    final ctrl = TextEditingController(text: current);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('رابط الدخول التلقائي (QR)'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'أدخل نطاق صفحة الهوتسبوت (مثل login.net أو 10.0.0.1) لإنشاء رمز QR يسجل دخول العميل تلقائياً عند مسحه بالكاميرا:',
+              style: TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(
+                hintText: 'login.net',
+                prefixIcon: Icon(Icons.language),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              await SecureStorageService.setHotspotLoginDns(ctrl.text);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('تم حفظ نطاق الدخول التلقائي لرموز QR'),
+                    backgroundColor: AppColors.success,
+                  ),
+                );
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
   }
 
   Widget _buildSectionHeader(String title, IconData icon) {

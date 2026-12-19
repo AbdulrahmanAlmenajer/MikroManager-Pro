@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/session/router_session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../vouchers/domain/unified_card_model.dart';
+import '../../vouchers/presentation/quick_share_card_sheet.dart';
 import '../domain/um_profile_model.dart';
 import '../domain/userman_notifier.dart';
 
@@ -503,10 +504,29 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                 style: const TextStyle(
                     fontSize: 12, color: AppColors.textSecondary),
               ),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
-                tooltip: 'حذف المشترك',
-                onPressed: () => _confirmDeleteUser(context, id, username),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.share_outlined,
+                        color: AppColors.primary, size: 20),
+                    tooltip: 'مشاركة / بيع سريع للكرت',
+                    onPressed: () => QuickShareCardSheet.show(
+                      context,
+                      username: username,
+                      password: user.password,
+                      profile: profile,
+                      price: user.price,
+                      cardType: 'usermanager',
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline,
+                        color: AppColors.danger),
+                    tooltip: 'حذف المشترك',
+                    onPressed: () => _confirmDeleteUser(context, id, username),
+                  ),
+                ],
               ),
             ),
           );

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/utils/excel_export_helper.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../data/pdf_archive_repository.dart';
@@ -160,6 +161,38 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
                         duration: Duration(seconds: 2),
                       ),
                     );
+                  }
+                },
+              ),
+            if (vouchers.isNotEmpty)
+              IconButton(
+                icon: const Icon(Icons.grid_on_rounded),
+                tooltip: 'تصدير الكروت كملف Excel (.xlsx)',
+                onPressed: () async {
+                  try {
+                    final bytes =
+                        ExcelExportHelper.buildVoucherBatchWorkbookBytes(
+                      vouchers: vouchers,
+                      networkName: voucherState.draftParams?.networkName ??
+                          _selectedTemplate?.name,
+                    );
+                    final ts = DateTime.now().millisecondsSinceEpoch;
+                    await ExcelExportHelper.shareBytesFile(
+                      bytes: bytes,
+                      fileName: 'vouchers_${vouchers.length}_$ts.xlsx',
+                      mimeType:
+                          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                      subject: 'دفعة كروت (${vouchers.length} كرت)',
+                    );
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('تعذر تصدير Excel: $e'),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                    }
                   }
                 },
               ),

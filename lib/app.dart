@@ -4,15 +4,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/constants/app_theme.dart';
 import 'core/constants/theme_provider.dart';
 import 'core/router/app_router.dart';
+import 'core/security/biometric_lock_service.dart';
 import 'l10n/app_localizations.dart';
 
-class MikroManagerApp extends ConsumerWidget {
+class MikroManagerApp extends ConsumerStatefulWidget {
   const MikroManagerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MikroManagerApp> createState() => _MikroManagerAppState();
+}
+
+class _MikroManagerAppState extends ConsumerState<MikroManagerApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      ref.read(biometricLockControllerProvider.notifier).lockIfEnabled();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final lockState = ref.watch(biometricLockControllerProvider);
+
     return MaterialApp.router(
       title: 'MikroManager Pro',
       debugShowCheckedModeBanner: false,
@@ -28,6 +56,12 @@ class MikroManagerApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: router,
+      builder: (context, child) {
+        if (lockState.isEnabled && lockState.isLocked) {
+          return const BiometricLockOverlay();
+        }
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

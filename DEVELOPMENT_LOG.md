@@ -10,8 +10,8 @@
 |---|---|---|---|
 | **المرحلة 0** | تثبيت خط الأساس في Git | تثبيت النسخة الحالية المستقرة (محرك Rust، إصلاحات التقارير v6/v7، صلاحيات القراءة فقط، نقاط البث المتقدمة، والاختبارات 34/34) كـ Commit أساسي نظيف | مكتمل |
 | **المرحلة 1 (P0)** | خدمة الخلفية الأمامية (`Foreground Service`) + `WakeLock` + تقسيم البناء (`Split ABI`) | إنشاء `MikroOperationService.kt` بنوع `dataSync` مع إشعار تقدم حي، إضافة `wakelock_plus` و`BackgroundOperationService` وربطهما بالتقارير وتوليد الكروت، وتحديث Gradle لإنتاج `MikroManager-Pro-arm64-v8a.apk` بحجم مضغوط | مكتمل |
-| **المرحلة 2 (P1)** | القفل بالبصمة + تصدير Excel (`.xlsx`) + مشاركة كرت سريع كصورة | تفعيل `allowBackup=false` + `local_auth` + `BiometricLockService` في الإعدادات وبوابة التطبيق، وبناء `ExcelExportHelper` (متعدد الأوراق RTL) في التقارير والكروت، وبطاقة مشاركة/بيع سريع كصورة PNG عبر `share_plus` | قيد التنفيذ |
-| **المرحلة 3 (P2)** | توسيع محرك Rust للجلسات + محرر صفحة الهوتسبوت + QR ذكي + التحديث الذاتي | إضافة دالة Rust `mm_bucket_sessions_by_day` وإعادة بناء مكتبات `.so` للثلاث معماريات، ترقية شاشة الهوتسبوت بمحرر HTML/CSS مدمج، إضافة QR تسجيل الدخول التلقائي في PDF، وخدمة فحص التحديثات الآمنة `AppUpdateService` | قيد التخطيط |
+| **المرحلة 2 (P1)** | القفل بالبصمة + تصدير Excel (`.xlsx`) + مشاركة كرت سريع كصورة | تفعيل `allowBackup=false` + `local_auth` + `BiometricLockService` في الإعدادات وبوابة التطبيق، وبناء `ExcelExportHelper` (متعدد الأوراق RTL) في التقارير والكروت، وبطاقة مشاركة/بيع سريع كصورة PNG عبر `share_plus` | مكتمل |
+| **المرحلة 3 (P2)** | توسيع محرك Rust للجلسات + محرر صفحة الهوتسبوت + QR ذكي + التحديث الذاتي | إضافة دالة Rust `mm_bucket_sessions_by_day` وإعادة بناء مكتبات `.so` للثلاث معماريات، ترقية شاشة الهوتسبوت بمحرر HTML/CSS مدمج، إضافة QR تسجيل الدخول التلقائي في PDF، وخدمة فحص التحديثات الآمنة `AppUpdateService` | قيد التنفيذ |
 | **المرحلة 4 (P3)** | تجربة تحميل `Shimmer` + التحقق النهائي وبناء نسخ الـ APK المقسّمة | إضافة مكونات `Shimmer` للواجهات الرئيسية، تشغيل `flutter analyze` و`cargo test` و`flutter test` كاملة، تحديث نسخة الويب الحية، وبناء `MikroManager-Pro-arm64-v8a.apk` والتحقق من انخفاض الحجم | قيد التخطيط |
 
 ---
@@ -41,4 +41,22 @@
   - `lib/features/reports/domain/reports_notifier.dart` و`lib/features/vouchers/domain/vouchers_notifier.dart`: تفعيل الحماية الخلفية وتحديث شريط التقدم في إشعارات أندرويد أثناء جلب التقارير ورفع الكروت.
   - `pubspec.yaml` / `pubspec.lock`: إضافة حزم التطوير (`wakelock_plus`, `local_auth`, `excel`, `share_plus`, `shimmer`, `archive`).
 - **نتيجة التحقق:** `dart analyze` = `No issues found!`.
+
+---
+
+### المرحلة 2 (P1) — القفل بالبصمة + تصدير Excel (`.xlsx`) + مشاركة كرت سريع كصورة
+- **التاريخ:** 2026-12-20
+- **Commit المرحلة السابقة:** `ab8d33a`
+- **الملفات المضافة / المعدّلة:**
+  - `lib/core/security/biometric_lock_service.dart` (جديد): تحكم كامل بقفل البصمة/رمز الجهاز (`local_auth 3.0.4`) مع شاشة قفل `BiometricLockOverlay` آمنة لجميع المنصات.
+  - `lib/core/security/secure_storage_service.dart`: حفظ تفضيل القفل البيومتري ونطاق تسجيل الدخول التلقائي للهوتسبوت (`hotspot_login_dns`) للـ QR.
+  - `lib/app.dart`: مراقبة دورة حياة التطبيق (`WidgetsBindingObserver`) لإعادة القفل تلقائياً عند الانتقال للخلفية إذا كان مفعّلاً.
+  - `lib/features/settings/presentation/settings_screen.dart`: إضافة قسم **"الأمان والخصوصية"** (مفتاح قفل البصمة + إعداد رابط الدخول التلقائي في رمز QR).
+  - `lib/core/utils/excel_export_helper.dart` (جديد): بناء ملفات Excel (`.xlsx`) متعددة الأوراق باتجاه RTL للتقارير المالية (5 أوراق: ملخص، الباقات، نقاط البث، البطاقات، الدفعات) ودفعات الكروت المولدة، ومشاركتها مباشرة عبر `share_plus`.
+  - `lib/features/reports/presentation/reports_screen.dart`: إضافة زر تصدير Excel `.xlsx` وتصحيح عرض التنزيل/الرفع لكروت User Manager في تصدير PDF أيضاً.
+  - `lib/features/vouchers/presentation/print_preview_screen.dart`: إضافة زر تصدير دفعة الكروت إلى Excel `.xlsx`.
+  - `lib/features/vouchers/presentation/quick_share_card_sheet.dart` (جديد) + `lib/features/userman/presentation/userman_screen.dart`: نافذة مشاركة/بيع سريع للكرت كصورة PNG عالية الدقة (مع رمز QR ذكي) أو كنص عبر واتساب/تيليجرام مع تسجيل اختياري فوري في سجل المبيعات.
+  - `test/phase1_phase2_features_test.dart` (جديد): اختبارات آلية لـ `BackgroundOperationService` و`ExcelExportHelper` و`buildSmartCardQrPayload`.
+- **نتيجة التحقق:** `dart analyze` = `No issues found!` | `test/phase1_phase2_features_test.dart` = **4/4 ناجح**.
+
 

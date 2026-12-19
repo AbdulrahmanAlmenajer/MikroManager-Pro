@@ -9,6 +9,7 @@ import 'package:printing/printing.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../core/utils/excel_export_helper.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
 import '../../../core/widgets/task_progress_widget.dart';
 import '../../../core/utils/mikrotik_date_parser.dart';
@@ -94,6 +95,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               onPressed: () {
                 periodReportAsync.whenData(
                   (rep) => _exportFilteredPdfReport(context, rep),
+                );
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.grid_on_rounded),
+              tooltip: 'تصدير Excel (.xlsx) للتقرير المحدد',
+              onPressed: () {
+                periodReportAsync.whenData(
+                  (rep) => _exportFilteredExcelReport(
+                    context,
+                    rep,
+                    paymentsAsync.valueOrNull ?? const [],
+                  ),
                 );
               },
             ),
@@ -1912,7 +1926,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text('تقرير مبيعات واستهلاك الشبكة',
-                          style: const pw.TextStyle(
+                          style: pw.TextStyle(
                               color: PdfColors.white,
                               fontSize: 17,
                               fontWeight: pw.FontWeight.bold)),
@@ -1950,7 +1964,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
             ),
             pw.SizedBox(height: 16),
             pw.Text('المبيعات والاستهلاك حسب الباقة',
-                style: const pw.TextStyle(
+                style: pw.TextStyle(
                     color: _reportPdfNavy,
                     fontSize: 13,
                     fontWeight: pw.FontWeight.bold)),
@@ -1974,7 +1988,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         ])
                     .toList(),
                 headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
-                headerStyle: const pw.TextStyle(
+                headerStyle: pw.TextStyle(
                     color: PdfColors.white,
                     fontWeight: pw.FontWeight.bold,
                     fontSize: 9),
@@ -1986,7 +2000,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
             if (report.byAccessPoint.isNotEmpty) ...[
               pw.SizedBox(height: 16),
               pw.Text('التفصيل حسب نقطة البث',
-                  style: const pw.TextStyle(
+                  style: pw.TextStyle(
                       color: _reportPdfNavy,
                       fontSize: 13,
                       fontWeight: pw.FontWeight.bold)),
@@ -2002,7 +2016,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         ])
                     .toList(),
                 headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
-                headerStyle: const pw.TextStyle(
+                headerStyle: pw.TextStyle(
                     color: PdfColors.white,
                     fontWeight: pw.FontWeight.bold,
                     fontSize: 9),
@@ -2017,7 +2031,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 groupByMonth
                     ? 'الملخص الشهري حسب تاريخ أول رصد'
                     : 'الملخص اليومي حسب تاريخ أول رصد',
-                style: const pw.TextStyle(
+                style: pw.TextStyle(
                     color: _reportPdfNavy,
                     fontSize: 13,
                     fontWeight: pw.FontWeight.bold)),
@@ -2041,7 +2055,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         ])
                     .toList(),
                 headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
-                headerStyle: const pw.TextStyle(
+                headerStyle: pw.TextStyle(
                     color: PdfColors.white,
                     fontWeight: pw.FontWeight.bold,
                     fontSize: 9),
@@ -2053,7 +2067,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
             pw.SizedBox(height: 8),
             pw.Text(
               'تفاصيل كروت اليوزر منجر',
-              style: const pw.TextStyle(
+              style: pw.TextStyle(
                   color: _reportPdfNavy,
                   fontSize: 13,
                   fontWeight: pw.FontWeight.bold),
@@ -2079,14 +2093,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     item.profile,
                     DateFormat('yyyy/MM/dd HH:mm').format(item.usedAt),
                     item.uptimeText ?? '-',
-                    MikrotikDateParser.formatDataSize(item.bytesOut),
-                    MikrotikDateParser.formatDataSize(item.bytesIn),
+                    MikrotikDateParser.formatDataSize(
+                        item.cardType == 'usermanager'
+                            ? item.bytesIn
+                            : item.bytesOut),
+                    MikrotikDateParser.formatDataSize(
+                        item.cardType == 'usermanager'
+                            ? item.bytesOut
+                            : item.bytesIn),
                     item.formattedGb,
                     item.apName,
                     item.isCurrentlyActive ? 'متصل' : 'غير متصل',
                   ]).toList(),
               headerDecoration: const pw.BoxDecoration(color: _reportPdfNavy),
-              headerStyle: const pw.TextStyle(
+              headerStyle: pw.TextStyle(
                   color: PdfColors.white,
                   fontWeight: pw.FontWeight.bold,
                   fontSize: 8),
@@ -2118,12 +2138,47 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               style: const pw.TextStyle(fontSize: 9, color: _reportPdfNavy)),
           pw.SizedBox(height: 4),
           pw.Text(value,
-              style: const pw.TextStyle(
+              style: pw.TextStyle(
                   fontSize: 13,
                   fontWeight: pw.FontWeight.bold,
                   color: _reportPdfNavy)),
         ],
       );
+
+  Future<void> _exportFilteredExcelReport(
+    BuildContext context,
+    PeriodUsageReport report,
+    List<PaymentsTableData> payments,
+  ) async {
+    try {
+      final period = ref.read(reportPeriodProvider);
+      final customStart = ref.read(reportCustomStartProvider);
+      final customEnd = ref.read(reportCustomEndProvider);
+      final title = _periodTitle(period, customStart, customEnd);
+      final bytes = ExcelExportHelper.buildPeriodReportWorkbookBytes(
+        periodReport: report,
+        periodTitle: title,
+        payments: payments,
+      );
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      await ExcelExportHelper.shareBytesFile(
+        bytes: bytes,
+        fileName: 'MikroManager_Report_$ts.xlsx',
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        subject: 'تقرير MikroManager Pro ($title)',
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذر تصدير ملف Excel: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
 
   Future<void> _exportFilteredCsvReport(
       BuildContext context, PeriodUsageReport report) async {

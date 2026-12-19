@@ -13,6 +13,8 @@ class SecureStorageService {
   static const String _apUserPrefix = 'ap_user_';
   static const String _apPassPrefix = 'ap_pass_';
   static const String _routerCertificatePinPrefix = 'router_cert_pin_';
+  static const String _biometricLockKey = 'biometric_lock_enabled';
+  static const String _hotspotLoginDnsKey = 'hotspot_login_dns';
 
   // AP credentials management
   static Future<void> saveApCredentials(int apId,
@@ -101,6 +103,28 @@ class SecureStorageService {
 
   static Future<String?> getTelegramChatId() async {
     return await _storage.read(key: _telegramChatIdKey);
+  }
+
+  // Biometric lock preference
+  static Future<void> setBiometricLockEnabled(bool enabled) async {
+    await _storage.write(
+      key: _biometricLockKey,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  static Future<bool> isBiometricLockEnabled() async {
+    final val = await _storage.read(key: _biometricLockKey);
+    return val == 'true';
+  }
+
+  // Hotspot auto-login DNS/IP for QR codes (e.g. "login.net" or "10.0.0.1")
+  static Future<void> setHotspotLoginDns(String dns) async {
+    await _storage.write(key: _hotspotLoginDnsKey, value: dns.trim());
+  }
+
+  static Future<String?> getHotspotLoginDns() async {
+    return await _storage.read(key: _hotspotLoginDnsKey);
   }
 
   // Clear all sensitive data

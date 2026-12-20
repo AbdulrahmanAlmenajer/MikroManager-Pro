@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../core/widgets/shimmer_loading.dart';
 import '../domain/ap_notifier.dart';
 
 class ApDevicesScreen extends ConsumerWidget {
@@ -80,7 +81,7 @@ class ApDevicesScreen extends ConsumerWidget {
         label: const Text('إضافة نقطة بث يدوياً'),
       ),
       body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ShimmerCardList(itemCount: 5, itemHeight: 112)
           : state.devices.isEmpty
               ? _buildEmptyState(context, ref, session)
               : _buildDevicesList(context, ref, state, connectionId),

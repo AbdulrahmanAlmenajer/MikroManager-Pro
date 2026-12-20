@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/session/router_session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../core/widgets/shimmer_loading.dart';
 import '../../vouchers/domain/unified_card_model.dart';
 import '../../vouchers/presentation/quick_share_card_sheet.dart';
 import '../domain/um_profile_model.dart';
@@ -139,7 +140,7 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
             )
           : null,
       body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ShimmerCardList(itemCount: 6, itemHeight: 78)
           : state.errorMessage != null &&
                   state.users.isEmpty &&
                   state.parsedProfiles.isEmpty

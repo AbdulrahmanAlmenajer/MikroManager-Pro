@@ -12,7 +12,7 @@
 | **المرحلة 1 (P0)** | خدمة الخلفية الأمامية (`Foreground Service`) + `WakeLock` + تقسيم البناء (`Split ABI`) | إنشاء `MikroOperationService.kt` بنوع `dataSync` مع إشعار تقدم حي، إضافة `wakelock_plus` و`BackgroundOperationService` وربطهما بالتقارير وتوليد الكروت، وتحديث Gradle لإنتاج `MikroManager-Pro-arm64-v8a.apk` بحجم مضغوط | مكتمل |
 | **المرحلة 2 (P1)** | القفل بالبصمة + تصدير Excel (`.xlsx`) + مشاركة كرت سريع كصورة | تفعيل `allowBackup=false` + `local_auth` + `BiometricLockService` في الإعدادات وبوابة التطبيق، وبناء `ExcelExportHelper` (متعدد الأوراق RTL) في التقارير والكروت، وبطاقة مشاركة/بيع سريع كصورة PNG عبر `share_plus` | مكتمل |
 | **المرحلة 3 (P2)** | توسيع محرك Rust للجلسات + محرر صفحة الهوتسبوت + QR ذكي + التحديث الذاتي | إضافة دالة Rust `mm_bucket_sessions_by_day` وإعادة بناء مكتبات `.so` للثلاث معماريات، ترقية شاشة الهوتسبوت بمحرر HTML/CSS مدمج، إضافة QR تسجيل الدخول التلقائي في PDF، وخدمة فحص التحديثات الآمنة `AppUpdateService` | مكتمل |
-| **المرحلة 4 (P3)** | تجربة تحميل `Shimmer` + التحقق النهائي وبناء نسخ الـ APK المقسّمة | إضافة مكونات `Shimmer` للواجهات الرئيسية، تشغيل `flutter analyze` و`cargo test` و`flutter test` كاملة، تحديث نسخة الويب الحية، وبناء `MikroManager-Pro-arm64-v8a.apk` والتحقق من انخفاض الحجم | قيد التنفيذ |
+| **المرحلة 4 (P3)** | تجربة تحميل `Shimmer` + التحقق النهائي وبناء نسخ الـ APK المقسّمة | إضافة مكونات `Shimmer` للواجهات الرئيسية، تشغيل `flutter analyze` و`cargo test` و`flutter test` كاملة، تحديث نسخة الويب الحية، وبناء `MikroManager-Pro-arm64-v8a.apk` والتحقق من انخفاض الحجم | مكتمل |
 
 ---
 
@@ -73,6 +73,27 @@
   - `lib/core/services/app_update_service.dart` (جديد) + `lib/features/settings/presentation/settings_screen.dart`: خدمة فحص التحديثات الآمنة `AppUpdateService` مع زر **"التحقق من التحديثات"** في الإعدادات.
   - `test/phase3_features_test.dart` (جديد): اختبارات آلية لتجميع الجلسات، روابط QR للدخول التلقائي، وتحليل ملف التحديث JSON.
 - **نتيجة التحقق:** بناء Rust للـ 3 معماريات = ناجح | `test/phase3_features_test.dart` = **3/3 ناجح**.
+
+---
+
+### المرحلة 4 (P3) — تجربة تحميل `Shimmer` + التحقق الشامل وبناء نسخ `Split-ABI`
+- **التاريخ:** 2026-12-20
+- **Commit المرحلة السابقة:** `853e8a9`
+- **الملفات المضافة / المعدّلة:**
+  - `lib/core/widgets/shimmer_loading.dart` (جديد): مكون `ShimmerCardList` متكيف تلقائياً مع الوضع الفاتح ووضع OLED الداكن.
+  - `lib/features/userman/presentation/userman_screen.dart` و`lib/features/access_points/presentation/ap_devices_screen.dart`: استبدال مؤشر التحميل التقليدي بتأثيرات Shimmer سلسة.
+- **نتائج الفحص النهائي الشامل:**
+  - `dart analyze lib/ test/phase1_phase2_features_test.dart test/phase3_features_test.dart test/responsive_screens_test.dart`: **`No issues found!`** (0 أخطاء، 0 تحذيرات).
+  - `flutter test` عبر 7 ملفات اختبار: **41/41 اختبار ناجح** (`100%`).
+  - `cargo check --tests` + بناء مكتبات Rust v1.1.0 للـ 3 معماريات: **ناجح بالكامل**.
+- **نتائج بناء نسخ الـ APK المقسّمة (`--split-per-abi`) ومقارنة الحجم:**
+
+| النسخة | الحجم الفعلي | المقارنة |
+|---|---|---|
+| `MikroManager-Pro-arm64-v8a.apk` | **27.8 MB** (`29,129,497` بايت) | أقل بنسبة **63.2%** من النسخة الشاملة السابقة (`75.6 MB`) وأصغر بـ **29%** من `mkcards-arm64-v8a.apk` (`39.1 MB`) |
+| `MikroManager-Pro-armeabi-v7a.apk` | **26.4 MB** (`27,678,047` بايت) | للهواتف القديمة (32-bit) |
+| `MikroManager-Pro-x86_64.apk` | **29.2 MB** (`30,575,530` بايت) | للمحاكيات وأجهزة x86_64 |
+
 
 
 

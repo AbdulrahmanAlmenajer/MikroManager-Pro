@@ -1,5 +1,15 @@
-# Miscellaneous
+# Build outputs & release binaries
 *.apk
+*.aab
+*.ipa
+*.zip
+*.rar
+*.bak
+*.tmp
+*.db-shm
+*.db-wal
+
+# Miscellaneous
 *.class
 *.log
 *.pyc
@@ -13,16 +23,12 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# IDEs & Editors
 *.iml
 *.ipr
 *.iws
 .idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -34,13 +40,11 @@ migrate_working_dir/
 /build/
 /coverage/
 
-# Symbolication related
+# Symbolication & Obfuscation
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android Studio & Signing Secrets
 /android/app/debug
 /android/app/profile
 /android/app/release
@@ -50,11 +54,11 @@ app.*.map.json
 *.jks
 *.keystore
 
-# Font downloads (variable font used as source)
+# Font source downloads
 assets/fonts/Cairo-Variable.ttf
 
 # Widget Preview related
 .widget_preview/
 
-# Rust build artifacts
+# Rust build artifacts (compiled .so libs in android/app/src/main/jniLibs/ are tracked)
 rust/**/target/

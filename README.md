@@ -1,17 +1,16 @@
 # MikroManager Pro 🚀
-### المنظومة الشاملة لإدارة شبكات الميكروتك وتوليد وطباعة الكروت الميدانية — الإصدار 3.1
-**تطبيق كروس بلاتفورم متقدم ومحمي مبني بإطار عمل Flutter لدعم أجهزة أندرويد، iOS، وأنظمة ويندوز**
+### المنظومة الاحترافية لإدارة شبكات MikroTik وتوليد وطباعة الكروت والتقارير المالية — الإصدار 5.0.2
+**تطبيق أصلي فائق السرعة مبني بـ Flutter AOT + محرك Rust الأصلي (`FFI`) + Drift SQLite لأجهزة Android والويب وسطح المكتب**
 
 ---
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-3.1.0-0284C7?style=for-the-badge" alt="Version 3.1" />
-  <img src="https://img.shields.io/badge/Flutter-3.24%2B-02569B?logo=flutter&style=for-the-badge" alt="Flutter" />
-  <img src="https://img.shields.io/badge/Dart-3.5%2B-0175C2?logo=dart&style=for-the-badge" alt="Dart" />
-  <img src="https://img.shields.io/badge/Architecture-Feature--First%20Clean-teal?style=for-the-badge" alt="Clean Architecture" />
-  <img src="https://img.shields.io/badge/Database-Drift%20v2%20(SQLite)-blue?style=for-the-badge" alt="Drift DB" />
-  <img src="https://img.shields.io/badge/Tests-46%20Passed%20(100%25)-success?style=for-the-badge" alt="Automated Tests" />
-  <img src="https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge" alt="License" />
+  <img src="https://img.shields.io/badge/Version-5.0.2-0E6E74?style=for-the-badge" alt="Version 5.0.2" />
+  <img src="https://img.shields.io/badge/Flutter-AOT%20Native-02569B?logo=flutter&style=for-the-badge" alt="Flutter" />
+  <img src="https://img.shields.io/badge/Rust-v1.1.0%20FFI-DEA584?logo=rust&style=for-the-badge" alt="Rust Core" />
+  <img src="https://img.shields.io/badge/RouterOS-v6%20%26%20v7-1D64D8?style=for-the-badge" alt="RouterOS v6 & v7" />
+  <img src="https://img.shields.io/badge/APK%20(arm64)-27.8%20MB-059669?style=for-the-badge" alt="Split ABI APK Size" />
+  <img src="https://img.shields.io/badge/Tests-48%20Passed%20(100%25)-success?style=for-the-badge" alt="Automated Tests" />
 </p>
 
 ---
@@ -19,159 +18,121 @@
 ## 👨‍💻 المطور (Developer)
 * **الاسم:** عبدالرحمن المنجر (Abdulrahman Al-Menajer)
 * **GitHub:** [@AbdulrahmanAlmenajer](https://github.com/AbdulrahmanAlmenajer)
-* **المستودع الرسمي:** [MikroManager-Pro](https://github.com/AbdulrahmanAlmenajer/MikroManager-Pro.git)
+* **المستودع الرسمي:** [MikroManager-Pro](https://github.com/AbdulrahmanAlmenajer/MikroManager-Pro)
 
 ---
 
-## 🌟 الجديد في الإصدار 3.1 (Upgrade Overview)
+## 🌟 أبرز المميزات والتطويرات في الإصدار 5.0.2
 
-يمثل الإصدار 3.1 ترقية هندسية كبرى وشاملة وفق وثيقة المواصفات الفنية المعتمدة (`MikroManager_Pro_Plan_v3`). تم بناء وتطوير المنظومة لتتجاوز مجرد إدارة الهوتسبوت التقليدية وتتحول إلى **منصة متكاملة لإدارة الشبكة الميدانية، الرصد المالي الدقيق، وتشخيص الأعطال**:
+### 1. الأداء الفائق وحماية معالج الميكروتك (Rust Core + Zero-Copy Socket)
+- **محرك Rust الأصلي (`rust/mikromanager_core` ABI v1.1.0):** تجميع استهلاك الفترات (`mm_aggregate_period_bytes`)، تجميع الجلسات حسب اليوم (`mm_bucket_sessions_by_day`)، وتوليد آلاف أكواد الكروت الفريدة (`mm_generate_unique_codes`) بكود آلة أصلي (`arm64-v8a` / `armeabi-v7a` / `x86_64`) مع رجوع آمن لـ Dart على الويب.
+- **حماية معالج MikroTik في الشبكات الضخمة (20,000+ كرت):** مقبس Zero-Copy، فحص عدد الجلسات أولاً عبر `=count-only=`، إرسال `/cancel` فور انتهاء المهلة، إيقاف التحديث الخلفي أثناء الرفع وجلب التقارير، وخيار **المزامنة السريعة (تجاهل الجلسات الثقيلة)** مباشرة من شاشة تسجيل الدخول.
+- **خدمة خلفية أمامية لأندرويد (`MikroOperationService.kt`):** تحفظ استمرار عمليات رفع آلاف الكروت ومزامنة التقارير الضخمة مع إشعار تقدم حي (`1%–100%`) و`WakeLock` حتى عند إطفاء الشاشة أو التبديل لتطبيق آخر.
 
-1. **بنية تحتية متطورة وجدولة الأوامر (`RouterOsCommandScheduler`):** منع تكرار الطلبات المتطابقة (De-duplication)، دعم التدفق المستمر للأوامر، والتراجع الأسي التلقائي عند بطء استجابة الراوتر.
-2. **واجهات الشبكة والترافيك الحي (`/interfaces`):** قراءة تفصيلية لحالة المنافذ والبطاقات وسرعات النقل (Rx/Tx) برسم بياني حي مع أرشفة اللقطات اليومية.
-3. **المشتركون الموحدون وأداة تشخيص الكروت (`/subscribers` و `/card-inquiry`):** توحيد مشتركي Hotspot و User Manager و PPPoE في واجهة واحدة، مع أداة تشخيص فورية تفحص انتهاء الوقت، استهلاك الرصيد، وأقفال MAC مع إمكانية فك القفل بلمسة واحدة.
-4. **معرض القوالب التفاعلي وأنماط الحسابات الثلاثة (`/templates`):** محرر بصري لتصميم قوالب الكروت، ودعم توليد الكروت بنمط (كود موحد، كود مستخدم فقط، أو مستخدم وكلمة مرور منفصلين) مع دعم الإلغاء الفوري أثناء التوليد.
-5. **طباعة حرارية متقدمة وأرشيف PDF (`/pdf-archive`):** معالجة النصوص العربية بنظام التحويل الصوري النقطي (Cairo PDF Rasterization) لحل مشاكل الطابعات الحرارية الميدانية نهائياً، مع سجل كامل لإعادة طباعة ومشاركة أي دفعة سابقة.
-6. **محرك الأرقام الصادقة (Honest Numbers Reports Engine):** الفصل المحاسبي الصارم بين **قيمة المخزون الإجمالي**، و**المبيعات التقديرية الحقيقية** (المبنية حصرياً على رصد أول استخدام فعلي للكروت `usage_observations`)، و**المقبوضات المالية اليدوية الفعلية**، مع كشف الباقات غير المسعرة وتطبيق سياسة استبقاء البيانات.
-7. **إدارة نقاط الوصول والأجهزة المجاورة (`/access-points`):** اكتشاف نقاط البث المتصلة بالراوتر عبر بروتوكولات MNDP و CDP، الكشف التلقائي عن الشركات المصنعة (MikroTik, Ubiquiti, TP-Link...)، وفحص حالة المنافذ وتخزين بيانات الاعتماد المشفرة.
-8. **خريطة المشتركين وطوبولوجيا الشبكة (`/topology`):** ربط المشتركين بالأكسسات عبر سلم الأدلة الذكي (مؤكد، مرجح، غير محدد)، وعرض شجرة الشبكة التفاعلية في لوحة تدعم السحب والتكبير والتصغير وحفظ اللقطات.
-9. **تنبيهات متقدمة وكشف DHCP الدخيل (`/telegram`):** كشف سيرفرات Rogue DHCP لحماية الشبكة من هجمات انتحال العناوين، جدولة ساعات الهدوء (Quiet Hours) لمنع الإزعاج ليلاً، ومولد سكربتات Netwatch مع تحذيرات مشددة لحماية التوكن.
-10. **النسخ الاحتياطي الشامل للبيانات والراوتر (`/backup`):** تصدير واستيراد بيانات التطبيق بصيغة JSON المحمية بتجزئة SHA-256، مع أخذ نسخ احتياطية كاملة من الراوتر (`.backup`) وتصدير ملفات الإعدادات النصية (`.rsc`).
-11. **ميزات اختيارية متقدمة (WireGuard & Hotspot Preview):** مساعد إعداد شبكات WireGuard VPN مع توليد رموز QR للهواتف، ومعاينة متجاوبة لصفحات الهوتسبوت بهياكل أجهزة متعددة (هاتف، تابلت، وشاشة كاملة).
+### 2. واجهات عصرية متجاوبة للهواتف والويب
+- **شاشة تسجيل دخول ذكية (`RouterLoginScreen`):** مبدّل (`بيانات الدخول` / `الراوترات المسجّلة`)، 3 طرق اتصال (`عنوان IP` / `رابط Domain` / `كلاود VPN`)، **مدخل IP رباعي الخانات الذكي (`10 • 0 • 0 • 1`)** مع انتقال تلقائي ودعم اللصق، اختبار اتصال فوري، وخيارات دخول متقدمة (SSL/TLS، REST API، وتنظيف الجداول المؤقتة عند الدخول).
+- **لوحة رئيسية شاملة (`DashboardScreen`) وشريط تنقل عائم (`Floating Pill BottomBar`):**
+  - شريط علوي نظيف (`● متصل` + اسم المستخدم + تبديل الوضع الداكن OLED / الفاتح + تسجيل خروج).
+  - بطاقة راوتر متدرجة (تيركوازي ← أزرق) تعرض: **الإصدار، مدة التشغيل، درجة الحرارة (`/system/health/print`)، المعالج، المستخدمين النشطين، عدد الأجهزة المتصلة، والذاكرة**.
+  - بطاقات KPI 2×2 + شبكة **12 خدمة منظمة** بـ 3 أعمدة على الهاتف و4–6 أعمدة على الويب + زر `+` مركزي دائري لإضافة وتجهيز الكروت.
+
+### 3. تقارير مالية واستهلاك دقيقة (RouterOS v6 & v7) + مصروفات وصافي ربح
+- **فترات زمنية حقيقية:** اليوم، أمس، هذا الأسبوع، هذا الشهر، الشهر الماضي، هذه السنة، يوم مخصص، فترة مخصصة، والكل — مع شريط تقدم حقيقي من 8 مراحل (`1%–100%`).
+- **تصدير احترافي:** تصدير **Excel (`.xlsx`) متعدد الأوراق باتجاه RTL** (ملخص، الباقات، نقاط البث، البطاقات، الدفعات)، وتصدير **PDF** و**CSV**.
+- **المصروفات وصافي الربح (`/expenses`):** تسجيل مصروفات الشبكة حسب التصنيف وحساب صافي الربح الحقيقي (`المبيعات - المصروفات`).
+
+### 4. توليد وتصميم وطباعة الكروت (A4 PDF + حراري Bluetooth + مشاركة PNG)
+- **طباعة حتى 5,000 كرت** مع الترقيم التسلسلي (`SN-0001`)، ترقيم الصفحات، المعاينة الحية، شبكات مخصصة (`3×5` إلخ)، وأرشيف PDF محلي.
+- **رمز QR للدخول التلقائي الحقيقي:** يدعم نطاق صفحة الهوتسبوت (`/login?username=...&password=...`).
+- **مشاركة وبيع سريع للكرت كصورة PNG:** تحويل أي كرت لبطاقة مصممة مع QR ومشاركتها بضغطة واحدة عبر واتساب/تيليجرام مع خيار تسجيل البيع نقدياً تلقائياً.
+- **استوديو ومحرر صفحة الهوتسبوت (`/hotspot-preview`):** معاينة مرئية + محرر `HTML/CSS` حي + تصدير قالب `hotspot_login_template.zip` جاهز للرفع إلى الراوتر.
+
+### 5. الأمان، الصلاحيات، نقاط البث، والتحديثات
+- **التحقق الصارم من صلاحيات MikroTik (`/user/group`):** حسابات القراءة فقط (`UserRole.readOnly`) تعرض التقارير وتراقب الشبكة بشكل طبيعي، بينما تُمنع من الإضافة أو الطباعة أو التعديل أو الحذف مع رسائل عربية واضحة + شاشة **الملف الشخصي والصلاحيات (`/profile`)**.
+- **قفل التطبيق بالبصمة / رمز الجهاز (`local_auth`)** + `android:allowBackup="false"` + تخزين كلمات المرور في `FlutterSecureStorage` المشفر.
+- **نقاط البث (الأكسسات) المتقدمة (`/access-points`):** اكتشاف تلقائي عبر MNDP/CDP، عرض **إجمالي الأكسسات**، **إجمالي المتصلين بالشبكة**، **IP قابل للنسخ**، و**عدد المستخدمين المتصلين بكل أكسس**.
+- **فحص التحديثات الآمن (`AppUpdateService`)** + دليل التشغيل والإرشاد (`/help`) + النسخ الاحتياطي مع SHA-256 + بوت تيليجرام وWireGuard.
 
 ---
 
-## 🛡️ المتطلبات الصارمة والأمان (Hard Requirements)
+## 🏛️ المعمارية الهندسية وهيكل المشروع
 
-- **بوابة الدخول الإلزامية وحارس المسارات (`RouteGuard`):** التطبيق يبدأ حصراً من مسار `/login` ولا يمكن الوصول لأي شاشة أو خدمة قبل المصادقة الفعلية.
-- **اتصال حقيقي بالراوتر (Zero Mock in Release):** دعم كامل للاتصال الثنائي (Binary Socket) عبر منفذ `8728` أو مشفراً عبر `8729 (TLS)` مع دعم خيار قبول الشهادات الموقعة ذاتياً.
-- **سياسة حماية الشبكة (RFC 1918):** تنبيه فوري وحوار تأكيد أمني عند محاولة الاتصال بعنوان راوتر عام بدون تفعيل تشفير TLS لمنع إرسال كلمات المرور عبر الإنترنت بشكل غير مشفر.
-- **تأمين الأسرار والحد من محاولات التخمين:** تخزين كلمات المرور وتوكنات البوت والأكسسات في `FlutterSecureStorage` المشفر في نظام التشغيل حصراً. تجميد زر الدخول لمدة 30 ثانية تلقائياً بعد 5 محاولات خاطئة متتالية.
-- **قاعدة بيانات Drift v2 الآمنة:** الترحيل التلقائي لقاعدة البيانات إلى `schemaVersion = 2` مع أخذ نسخة احتياطية محلية بصيغة `.bak` قبل الترقية لضمان عدم فقدان بيانات المستخدم السابقة.
-- **واجهة عربية أصيلة 100%:** جميع النصوص والرسائل مستخرجة في ملفات التوطين الرسمية (`l10n/app_ar.arb`) ومصممة بخط Cairo بتوجيه كامل من اليمين لليسار (RTL) وفق مبادئ Material 3.
-
----
-
-## 🏛️ المعمارية الهندسية وهيكلية المشروع
-
-المشروع مبني باتباع معمارية **Feature-First Clean Architecture**:
-
+```text
+MikroManager-Pro/
+├── rust/mikromanager_core/           # محرك Rust الأصلي (FFI ABI v1.1.0) + اختبارات وحدة
+├── scripts/build_rust_android.ps1    # سكربت بناء مكتبات .so للثلاث معماريات (arm64/v7a/x86_64)
+├── android/app/src/main/
+│   ├── kotlin/.../MikroOperationService.kt  # خدمة الخلفية الأمامية (dataSync + WakeLock)
+│   ├── kotlin/.../MainActivity.kt           # FlutterFragmentActivity + MethodChannel
+│   └── jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libmikromanager_core.so
+├── lib/
+│   ├── main.dart & app.dart          # نقطة الدخول، الثيم OLED، وحارس البصمة
+│   ├── core/
+│   │   ├── database/                 # Drift SQLite (schema v7 + جدول network_expenses)
+│   │   ├── native/                   # جسر Rust FFI مع رجوع آمن لـ Dart على الويب
+│   │   ├── network/                  # Zero-Copy RouterOS Socket / SSL / REST / Demo Adapter
+│   │   ├── router/                   # GoRouter + حارس الجلسة + شريط التنقل العائم
+│   │   ├── security/                 # FlutterSecureStorage + BiometricLockService
+│   │   ├── services/                 # BackgroundOperationService + AppUpdateService + AppExit
+│   │   ├── session/                  # إدارة الجلسة وكشف سياسات MikroTik الفعلية
+│   │   ├── utils/                    # PDF + Excel (.xlsx) + ESC/POS + RouterOS Date Parser
+│   │   └── widgets/                  # TaskProgressBanner + ShimmerCardList
+│   └── features/                     # auth, dashboard, userman, hotspot, vouchers, reports,
+│                                     # expenses, access_points, subscribers, topology,
+│                                     # routers, backup, telegram_bot, settings
+└── test/                             # 8 ملفات اختبار (48 اختباراً آلياً على الهاتف والويب)
 ```
-lib/
-├── main.dart                               # نقطة الدخول الرئيسية مع تهيئة السجلات وقاعدة البيانات
-├── app.dart                                # تهيئة MaterialApp و GoRouter والتوطين العربي
-├── l10n/                                   # ملفات الترجمة الرسمية (ARB)
-│   ├── app_ar.arb
-│   ├── app_en.arb
-│   └── app_localizations.dart
-├── core/                                   # البنية التحتية المشتركة
-│   ├── constants/                          # ألوان التطبيق، ثيم Material 3، وثوابت النظام
-│   ├── database/                           # قاعدة بيانات Drift v2 وجداولها الـ 14 المحدثة
-│   ├── network/                            # محرك RouterOS وجدولة الأوامر
-│   │   ├── routeros_adapter.dart           # واجهة موحدة لراوترات v6 و v7
-│   │   ├── routeros_socket_client.dart     # محرك الاتصال الثنائي عالي الأداء
-│   │   ├── routeros_command_scheduler.dart # مجدول الأوامر ومنع الازدواجية
-│   │   ├── routeros_rest_client.dart       # عميل REST البديل
-│   │   └── routeros_exceptions.dart        # الاستثناءات المصنفة ورسائل الخطأ العربية
-│   ├── router/                             # توجيه GoRouter وحارس المسارات الصارم
-│   │   ├── app_router.dart
-│   │   └── route_guard.dart
-│   ├── security/                           # التخزين المشفر للبيانات الحساسة
-│   │   └── secure_storage_service.dart
-│   ├── session/                            # إدارة الجلسة وكشف الصلاحيات (Admin/Engineer/Reseller)
-│   │   ├── router_session.dart
-│   │   └── session_controller.dart
-│   └── utils/                              # أدوات مساعدة للطباعة الحرارية، التشفير، والـ PDF
-│       ├── app_validators.dart             # التحقق من RFC1918 والعناوين
-│       ├── platform_capabilities.dart      # مصفوفة قدرات المنصات والراوتر
-│       ├── esc_pos_helper.dart             # الطباعة الحرارية والمحاذاة
-│       └── pdf_generator_helper.dart       # توليد وتصدير ملفات PDF الاحترافية
-└── features/                               # الوحدات الوظيفية المقسمة (Clean Architecture)
-    ├── auth/                               # شاشة الدخول وبوابة الأمان
-    ├── dashboard/                          # لوحة المراقبة ومخطط الترافيك الحي
-    ├── interfaces/                         # واجهات الشبكة والترافيك واللقطات اليومية
-    ├── subscribers/                        # المشتركون الموحدون (Hotspot + UserMan + PPPoE)
-    ├── card_diagnosis/                     # أداة تشخيص الكروت وفك أقفال الـ MAC
-    ├── vouchers/                           # توليد الكروت بأنماطها الثلاثة
-    ├── template_gallery/                   # معرض ومحرر قوالب الكروت التفاعلي
-    ├── print_engine/                       # محرك الطباعة الحرارية المتقدم
-    ├── pdf_archive/                        # أرشيف ملفات الـ PDF مع إعادة الطباعة
-    ├── reports/                            # محرك الأرقام الصادقة والتسويات المالية
-    ├── access_points/                      # إدارة واكتشاف نقاط البث والأجهزة المجاورة
-    ├── topology/                           # خريطة المشتركين ومخطط الشبكة التفاعلي
-    ├── advanced_alerts/                    # كشف Rogue DHCP، ساعات الهدوء، و Netwatch
-    ├── telegram_bot/                       # تكامل بوت تيليجرام للتنبيهات الفورية
-    ├── backup/                             # النسخ الاحتياطي للتطبيق وللراوتر مع تحقق SHA-256
-    ├── optional_features/                  # ميزات WireGuard ومعاينة الهوتسبوت
-    └── settings/                           # الإعدادات العامة وشاشة المزيد
+
+---
+
+## 🛠️ أوامر البناء والاختبار (Build & Test)
+
+### 1. إعادة بناء مكتبات Rust لنظام Android (عند تعديل `rust/mikromanager_core`)
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_rust_android.ps1
+```
+
+### 2. التحليل الساكن والاختبارات الآلية
+```bash
+dart analyze lib/
+flutter test
+```
+
+### 3. بناء نسخ الـ APK المقسّمة حسب المعمارية (`Split-ABI` — موصى به)
+```bash
+flutter build apk --release --split-per-abi
+```
+المخرجات الجاهزة في `build/app/outputs/flutter-apk/`:
+* **`MikroManager-Pro-arm64-v8a.apk`** (~**27.8 MB** — للهواتف الحديثة 64-bit)
+* **`MikroManager-Pro-armeabi-v7a.apk`** (~**26.5 MB** — للهواتف القديمة 32-bit)
+* **`MikroManager-Pro-x86_64.apk`** (~**29.2 MB** — للمحاكيات وأجهزة x86_64)
+
+### 4. التشغيل على الويب
+```bash
+flutter run -d chrome
+# أو عبر خادم ويب محلي:
+flutter run -d web-server --web-hostname=127.0.0.1 --web-port=8088
 ```
 
 ---
 
 ## ⚙️ إعداد راوتر MikroTik للربط بالتطبيق
 
-لتتمكن من الاتصال بالراوتر من التطبيق، نفّذ الأوامر التالية عبر Terminal في WinBox أو SSH:
-
-### 1. تفعيل خدمة API وضبط المنفذ:
 ```routeros
-# تفعيل خدمة API العادية (المنفذ الافتراضي 8728)
+# تفعيل خدمة API (منفذ 8728) أو API-SSL المشفر (منفذ 8729)
 /ip service enable api
 /ip service set api port=8728
-
-# أو تفعيل خدمة API-SSL المشفرة (المنفذ 8729)
 /ip service enable api-ssl
 /ip service set api-ssl port=8729
-```
 
-> [!TIP]
-> **نصيحة أمنية:** يُوصى بحصر الوصول لمنفذ API على الشبكة المحلية أو عنوان هاتف الإدارة عبر تحديد خيار `address`:
-> `/ip service set api address=192.168.88.0/24`
-
-### 2. إنشاء مستخدم مخصص للتطبيق بصلاحيات محددة:
-بدلاً من استخدام حساب `admin` الرئيسي، يمكنك إنشاء مستخدم مخصص:
-```routeros
-# لإنشاء مستخدم بكامل الصلاحيات (Admin):
+# إنشاء مستخدمين بصلاحيات مناسبة
 /user add name=mikromanager group=full password="StrongPassword123"
-
-# لإنشاء مستخدم مهندس شبكة (Engineer):
-/user add name=engineer_user group=write password="EngineerPass123"
-
-# لإنشاء مستخدم موزع كروت فقط (Reseller):
-/user add name=reseller_user group=read password="ResellerPass123"
+/user add name=viewer_only group=read password="ViewerPassword123"
 ```
 
 ---
 
-## 🧪 الاختبارات والجودة (Automated Testing)
-
-المشروع مغطى باختبارات آلية شاملة (46 اختباراً آلياً بنسبة نجاح 100%) تضمن استقرار البروتوكول وسلامة البيانات:
-
-* **اختبارات البروتوكول والشبكة (`routeros_protocol_test.dart` & `command_scheduler_test.dart`):** فحص دقة تشفير وفك أطوال الكلمات من 1 إلى 5 بايت، خوارزمية Legacy MD5، استجابات الأخطاء المصنفة، منع ازدواجية الطلبات، واستراتيجيات التراجع الأسي.
-* **اختبارات قاعدة البيانات والهجرة (`database_test.dart`):** التحقق من عمليات التخزين والاسترجاع وهجرة المخطط v1 إلى v2 مع النسخ الاحتياطي التلقائي.
-* **اختبارات حارس المسارات والواجهات (`widget_test.dart`):** إثبات أن التطبيق يبدأ في `/login` ويرفض انتقال أي مستخدم غير مسجل إلى أي مسار محمي.
-* **اختبارات التحقق والأمان (`validators_test.dart`):** التحقق من دقة كشف نطاقات IPv4 الخاصة (RFC 1918) والمضيفات.
-* **اختبارات المشتركين وتشخيص الكروت (`subscribers_diagnosis_test.dart`):** فحص دمج الهوتسبوت واليوزر منجر والـ PPPoE، وكشف انتهاء وقت وصلاحية الكروت وأقفال MAC.
-* **اختبارات القوالب وتوليد الكروت (`templates_vouchers_test.dart`):** التحقق من أنماط الحسابات الثلاثة ومحرر القوالب وإلغاء التوليد.
-* **اختبارات التقارير والأرقام الصادقة (`reports_engine_test.dart`):** فحص الفصل بين قيمة المخزون والمبيعات التقديرية بناء على أول ظهور، وتسجيل الدفعات اليدوية، وتنبيهات الباقات غير المسعرة.
-* **اختبارات نقاط البث والشبكة (`access_points_test.dart` & `topology_test.dart`):** اختبار اكتشاف الأجهزة المجاورة (MNDP/CDP)، فحص المنافذ، وتصنيف سلم الأدلة لرسم الخريطة التفاعلية.
-* **اختبارات التنبيهات المتقدمة وسيرفرات الـ DHCP (`alerts_rogue_dhcp_test.dart`):** التحقق من كشف الـ Rogue DHCP وساعات الهدوء وتوليد سكربتات Netwatch الآمنة.
-* **اختبارات النسخ الاحتياطي والميزات الاختيارية (`backup_test.dart` & `optional_features_test.dart`):** فحص سلامة تصدير واستيراد البيانات مع مطابقة SHA-256، وإعدادات WireGuard، ومعاينة الهوتسبوت.
-
-لتشغيل الفحص والتحليل والاختبارات:
-```bash
-flutter analyze
-flutter test
-```
-
-> [!NOTE]
-> **ملاحظة حول العتاد الميداني (Hardware Notice):**
-> تم التحقق البرمجي التام لجميع خوارزميات الطباعة الحرارية (ESC/POS) وبروتوكول البلوتوث عبر المحاكاة واختبارات الوحدة النقطية. التوافق الميداني الفيزيائي مع الطابعات وأجهزة نقاط البث يعتمد على مواصفات العتاد ويدعم الاتصال المباشر.
-
----
-
-## 📦 حزم التثبيت الجاهزة (Installation Packages)
-
-تم بناء وتجهيز نسخ التثبيت الرسمية:
-* **نسخة أندرويد (Android Debug / Testing APK):** `build/app/outputs/flutter-apk/app-debug.apk`
-* **نسخة أندرويد الرسمية (Release APK):** `build/app/outputs/flutter-apk/app-release.apk`
-* **بيئة التشغيل:** يدعم أندرويد 7.0 وما فوق (API 24+)، أجهزة iOS، وأنظمة Windows 10/11.
+## 📚 وثائق التطوير والخطط المرجعية
+* **[DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md)** — السجل الزمني الكامل لمراحل التطوير، التعديلات، نتائج الاختبارات (48/48)، وأحجام النسخ.
+* **[MKCARDS_ANALYSIS_AND_UPGRADE_PLAN.md](MKCARDS_ANALYSIS_AND_UPGRADE_PLAN.md)** — التحليل الهندسي والمعماري المقارن وخطة الترقية التقنية.
+* **[UI_UX_MKCARDS_REDESIGN_PLAN.md](UI_UX_MKCARDS_REDESIGN_PLAN.md)** — خطة إعادة تصميم الواجهات وترتيب الأزرار والبطاقات.

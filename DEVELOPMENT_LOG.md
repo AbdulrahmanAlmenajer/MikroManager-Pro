@@ -44,18 +44,6 @@
 
 ---
 
-### المرحلة UI-2 — إعادة تصميم الواجهة الرئيسية (`DashboardScreen`) وشريط التنقل العائم (`Floating BottomBar`)
-- **التاريخ:** 2026-12-20
-- **Commit المرحلة السابقة:** `7ab721f`
-- **الملفات المعدّلة:**
-  - `lib/features/dashboard/data/dashboard_repository.dart` و`dashboard_notifier.dart`: إضافة قراءة **درجة حرارة الراوتر** (`/system/health/print` لـ v6/v7) و**عدد الأجهزة المتصلة** (`/ip/arp/print =count-only=` بأقل حمل ممكن على المعالج).
-  - `lib/features/dashboard/presentation/dashboard_screen.dart`: شريط علوي نظيف (`● متصل` + اسم المستخدم + تبديل الوضع الداكن/الفاتح + تسجيل الخروج + خروج آمن)، بطاقة الحالة المتدرجة (تيركوازي←أزرق) بـ 6 شرائح زجاجية (`الإصدار`، `مدة التشغيل`، `الحرارة`، `المعالج`، `المستخدمون النشطون`، `الذاكرة`)، بطاقات KPI 2×2، شريط التنبيه الذكي، وشبكة الـ 12 خدمة بـ 3 أعمدة على الهاتف و4–6 أعمدة على الويب.
-  - `lib/core/router/app_router.dart`: تطوير شريط التنقل السفلي إلى شريط عائم مستدير (`Floating Pill BottomBar`) مع زر `+` دائري مركزي وحبة تمييز للتبويب النشط.
-- **نتيجة التحقق:** `dart analyze` = `No issues found!`.
-
-
----
-
 ### المرحلة 2 (P1) — القفل بالبصمة + تصدير Excel (`.xlsx`) + مشاركة كرت سريع كصورة
 - **التاريخ:** 2026-12-20
 - **Commit المرحلة السابقة:** `ab8d33a`
@@ -127,6 +115,28 @@
   - `lib/features/dashboard/presentation/dashboard_screen.dart`: شريط علوي نظيف (`● متصل` + اسم المستخدم + تبديل الوضع الداكن/الفاتح + تسجيل الخروج + خروج آمن)، بطاقة الحالة المتدرجة (تيركوازي←أزرق) بـ 6 شرائح زجاجية (`الإصدار`، `مدة التشغيل`، `الحرارة`، `المعالج`، `المستخدمون النشطون`، `الذاكرة`)، بطاقات KPI 2×2، شريط التنبيه الذكي، وشبكة الـ 12 خدمة بـ 3 أعمدة على الهاتف و4–6 أعمدة على الويب.
   - `lib/core/router/app_router.dart`: تطوير شريط التنقل السفلي إلى شريط عائم مستدير (`Floating Pill BottomBar`) مع زر `+` دائري مركزي وحبة تمييز للتبويب النشط.
 - **نتيجة التحقق:** `dart analyze` = `No issues found!`.
+
+---
+
+### المرحلة UI-3 & UI-4 — المصروفات وصافي الربح + الملف الشخصي + الإرشاد والمساعدة + بناء النسخ النهائية
+- **التاريخ:** 2026-12-20
+- **Commits:** `68c53ea` (UI-2) ← `a5f2a1a` (UI-3)
+- **الملفات المضافة / المعدّلة:**
+  - `lib/core/database/app_database.dart`: إنشاء جدول `network_expenses` وفهرسه بأمان داخل `beforeOpen` دون أي فقدان للبيانات.
+  - `lib/features/expenses/data/expenses_repository.dart` و`expenses_screen.dart` (جديد): إدارة مصروفات الشبكة حسب التصنيف وحساب **صافي الربح الحقيقي (`المبيعات - المصروفات`)**.
+  - `lib/features/settings/presentation/profile_screen.dart` (جديد): شاشة الملف الشخصي ومصفوفة صلاحيات MikroTik الفعلية وسياسات المجموعة.
+  - `lib/features/settings/presentation/help_guide_screen.dart` (جديد): دليل تشغيل وإرشاد سريع لأصحاب شبكات RouterOS v6/v7.
+  - `lib/core/router/app_router.dart`: ربط المسارات `/expenses` و`/profile` و`/help`.
+  - `lib/features/dashboard/presentation/dashboard_screen.dart` و`router_login_screen.dart`: إصلاح تجاوز الشريط العلوي (`68px`) على الهواتف الضيقة (`412×915`) وتغليف بطاقات خيارات الدخول بـ `Material`.
+  - `test/ui_redesign_test.dart` (جديد): اختبارات وحدة وواجهات متجاوبة (`412×915` و`1280×800`) لجميع الشاشات المعاد تصميمها والجديدة.
+- **نتيجة التحقق النهائي:**
+  - `dart analyze lib/ test/ui_redesign_test.dart`: **`No issues found!`**
+  - `flutter test` عبر 8 ملفات اختبار: **48/48 اختبار ناجح (`100%`)**
+  - النسخ المقسّمة المحدّثة (`Split-ABI`):
+    - `MikroManager-Pro-arm64-v8a.apk`: **27.8 MB** (`29,130,317` بايت)
+    - `MikroManager-Pro-armeabi-v7a.apk`: **26.5 MB** (`27,744,399` بايت)
+    - `MikroManager-Pro-x86_64.apk`: **29.2 MB** (`30,576,350` بايت)
+
 
 
 

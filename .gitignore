@@ -62,3 +62,7 @@ assets/fonts/Cairo-Variable.ttf
 
 # Rust build artifacts (compiled .so libs in android/app/src/main/jniLibs/ are tracked)
 rust/**/target/
+
+# Internal planning & audit docs (kept local only)
+*_PLAN.md
+PROJECT_AUDIT_AND_RECOMMENDATIONS.md

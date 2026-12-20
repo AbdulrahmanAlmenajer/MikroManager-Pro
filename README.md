@@ -132,7 +132,6 @@ flutter run -d web-server --web-hostname=127.0.0.1 --web-port=8088
 
 ---
 
-## 📚 وثائق التطوير والخطط المرجعية
+## 📚 وثائق التطوير
 * **[DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md)** — السجل الزمني الكامل لمراحل التطوير، التعديلات، نتائج الاختبارات (48/48)، وأحجام النسخ.
-* **[MKCARDS_ANALYSIS_AND_UPGRADE_PLAN.md](MKCARDS_ANALYSIS_AND_UPGRADE_PLAN.md)** — التحليل الهندسي والمعماري المقارن وخطة الترقية التقنية.
-* **[UI_UX_MKCARDS_REDESIGN_PLAN.md](UI_UX_MKCARDS_REDESIGN_PLAN.md)** — خطة إعادة تصميم الواجهات وترتيب الأزرار والبطاقات.
+* **[CHANGELOG.md](CHANGELOG.md)** — سجل التغييرات والإصدارات.

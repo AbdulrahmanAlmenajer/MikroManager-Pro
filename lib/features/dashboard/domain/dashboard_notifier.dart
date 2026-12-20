@@ -153,6 +153,8 @@ class DashboardState {
   final String uptime;
   final String boardName;
   final String version;
+  final String temperature;
+  final int connectedDevicesCount;
   final int activeUsersCount;
   final List<TrafficDataPoint> trafficHistory;
   final double currentRxMbps;
@@ -170,6 +172,8 @@ class DashboardState {
     this.uptime = '-',
     this.boardName = 'MikroTik',
     this.version = '-',
+    this.temperature = '-',
+    this.connectedDevicesCount = 0,
     this.activeUsersCount = 0,
     this.trafficHistory = const [],
     this.currentRxMbps = 0.0,
@@ -188,6 +192,8 @@ class DashboardState {
     String? uptime,
     String? boardName,
     String? version,
+    String? temperature,
+    int? connectedDevicesCount,
     int? activeUsersCount,
     List<TrafficDataPoint>? trafficHistory,
     double? currentRxMbps,
@@ -206,6 +212,9 @@ class DashboardState {
       uptime: uptime ?? this.uptime,
       boardName: boardName ?? this.boardName,
       version: version ?? this.version,
+      temperature: temperature ?? this.temperature,
+      connectedDevicesCount:
+          connectedDevicesCount ?? this.connectedDevicesCount,
       activeUsersCount: activeUsersCount ?? this.activeUsersCount,
       trafficHistory: trafficHistory ?? this.trafficHistory,
       currentRxMbps: currentRxMbps ?? this.currentRxMbps,
@@ -278,6 +287,10 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
 
       final res = await _repo.getSystemResource(adapter);
       final activeCount = await _repo.getActiveUsersCount(adapter);
+      final temp = await _repo.getRouterTemperature(adapter);
+      final arpDevicesCount = await _repo.getConnectedDevicesCount(adapter);
+      final devicesCount =
+          arpDevicesCount > 0 ? arpDevicesCount : activeCount;
 
       // Extract system resources
       final cpu = res['cpu-load'] != null ? '${res['cpu-load']}%' : '0%';
@@ -335,6 +348,8 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
         uptime: uptime,
         boardName: board,
         version: version,
+        temperature: temp,
+        connectedDevicesCount: devicesCount,
         activeUsersCount: activeCount,
         trafficHistory: updatedHistory,
         currentRxMbps: rxMbps,

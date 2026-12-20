@@ -196,82 +196,113 @@ class MainShellNavigation extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIndex = _calculateSelectedIndex(context);
     final session = ref.watch(sessionControllerProvider).session;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
+      extendBody: true,
       body: child,
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: AppColors.addGreen,
-        foregroundColor: Colors.white,
-        shape: const CircleBorder(),
-        elevation: 5,
-        onPressed: () {
-          if (session != null && !session.canAddVouchers) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  RouterSession.deniedMessageFor(
-                      RouterActionPermission.addCards),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: Center(
+            heightFactor: 1.0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Container(
+                height: 68,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.09),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
                 ),
-                backgroundColor: AppColors.danger,
-                behavior: SnackBarBehavior.floating,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _buildNavItem(
+                      context,
+                      0,
+                      Icons.home_rounded,
+                      Icons.home_outlined,
+                      'الرئيسية',
+                      '/dashboard',
+                      selectedIndex == 0,
+                    ),
+                    _buildNavItem(
+                      context,
+                      1,
+                      Icons.analytics_rounded,
+                      Icons.analytics_outlined,
+                      'التقارير',
+                      '/reports',
+                      selectedIndex == 1,
+                    ),
+                    // Centered circular (+) add cards button
+                    Material(
+                      color: const Color(0xFF0E6E74),
+                      shape: const CircleBorder(),
+                      elevation: 4,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          if (session != null && !session.canAddVouchers) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  RouterSession.deniedMessageFor(
+                                      RouterActionPermission.addCards),
+                                ),
+                                backgroundColor: AppColors.danger,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                            return;
+                          }
+                          context.push('/vouchers/generate?isUserManager=true');
+                        },
+                        child: const SizedBox(
+                          width: 52,
+                          height: 52,
+                          child: Icon(Icons.add_rounded,
+                              color: Colors.white, size: 30),
+                        ),
+                      ),
+                    ),
+                    _buildNavItem(
+                      context,
+                      2,
+                      Icons.settings_rounded,
+                      Icons.settings_outlined,
+                      'الإعدادات',
+                      '/settings',
+                      selectedIndex == 2,
+                    ),
+                    _buildNavItem(
+                      context,
+                      3,
+                      Icons.router_rounded,
+                      Icons.router_outlined,
+                      'الراوترات',
+                      '/routers',
+                      selectedIndex == 3,
+                    ),
+                  ],
+                ),
               ),
-            );
-            return;
-          }
-          context.push('/vouchers/generate?isUserManager=true');
-        },
-        tooltip: 'إضافة وتجهيز الكروت',
-        child: const Icon(Icons.add_rounded, size: 30),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      bottomNavigationBar: BottomAppBar(
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 6,
-        color: Theme.of(context).cardColor,
-        elevation: 8,
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _buildNavItem(
-              context,
-              0,
-              Icons.home_rounded,
-              Icons.home_outlined,
-              'الرئيسية',
-              '/dashboard',
-              selectedIndex == 0,
             ),
-            _buildNavItem(
-              context,
-              1,
-              Icons.analytics_rounded,
-              Icons.analytics_outlined,
-              'التقارير',
-              '/reports',
-              selectedIndex == 1,
-            ),
-            const SizedBox(width: 44), // Space for centered FloatingActionButton
-            _buildNavItem(
-              context,
-              2,
-              Icons.settings_rounded,
-              Icons.settings_outlined,
-              'الإعدادات',
-              '/settings',
-              selectedIndex == 2,
-            ),
-            _buildNavItem(
-              context,
-              3,
-              Icons.router_rounded,
-              Icons.router_outlined,
-              'الراوترات',
-              '/routers',
-              selectedIndex == 3,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -287,28 +318,48 @@ class MainShellNavigation extends ConsumerWidget {
     bool isSelected,
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeColor =
+        isDark ? AppColors.emeraldLight : const Color(0xFF0E6E74);
     final color = isSelected
-        ? (isDark ? AppColors.emeraldLight : AppColors.primary)
+        ? activeColor
         : (isDark ? Colors.white60 : AppColors.textSecondary);
+
     return InkWell(
       onTap: () => context.go(route),
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      borderRadius: BorderRadius.circular(18),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? activeColor.withValues(alpha: isDark ? 0.16 : 0.12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(isSelected ? activeIcon : inactiveIcon, color: color, size: 22),
+            Icon(isSelected ? activeIcon : inactiveIcon, color: color, size: 21),
             const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
                 fontSize: 10.5,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 color: color,
               ),
             ),
+            if (isSelected)
+              Container(
+                margin: const EdgeInsets.only(top: 2),
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: activeColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
           ],
         ),
       ),

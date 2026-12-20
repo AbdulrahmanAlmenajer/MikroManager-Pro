@@ -78,6 +78,52 @@ class DashboardRepository {
     return active.length;
   }
 
+  /// Reads router board temperature from `/system/health/print` (RouterOS v6 & v7).
+  /// Returns `'-'` safely on routerboards without a temperature sensor.
+  Future<String> getRouterTemperature(RouterOsAdapter adapter) async {
+    try {
+      final res = await adapter.executeSentence(
+        ['/system/health/print'],
+        commandTimeout: const Duration(seconds: 5),
+      );
+      if (!res.isSuccess || res.data.isEmpty) return '-';
+      for (final row in res.data) {
+        // RouterOS v6 returns {temperature: '31'}
+        final v6Temp = row['temperature']?.toString().trim();
+        if (v6Temp != null && v6Temp.isNotEmpty) {
+          return v6Temp.endsWith('°') || v6Temp.endsWith('C')
+              ? v6Temp
+              : '$v6Temp°C';
+        }
+        // RouterOS v7 returns [{name: 'temperature', value: '31', type: 'C'}]
+        final name = (row['name']?.toString() ?? '').toLowerCase();
+        if (name.contains('temp')) {
+          final val = row['value']?.toString().trim();
+          if (val != null && val.isNotEmpty) {
+            return '$val°C';
+          }
+        }
+      }
+    } catch (_) {}
+    return '-';
+  }
+
+  /// Lightweight count of connected network devices via `/ip/arp/print =count-only=`.
+  Future<int> getConnectedDevicesCount(RouterOsAdapter adapter) async {
+    try {
+      final res = await adapter.executeSentence(
+        ['/ip/arp/print', '=count-only='],
+        commandTimeout: const Duration(seconds: 5),
+      );
+      if (res.isSuccess && res.data.isNotEmpty) {
+        final raw = res.data.first['ret']?.toString() ?? '';
+        final parsed = int.tryParse(raw);
+        if (parsed != null && parsed >= 0) return parsed;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
   Future<void> recordDailySnapshot(
     AppDatabase db, {
     required int connectionId,

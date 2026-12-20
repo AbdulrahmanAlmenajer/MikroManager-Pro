@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/theme_provider.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/security/secure_storage_service.dart';
+import '../../../core/services/app_update_service.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/utils/validators.dart';
 import '../../routers/domain/routers_notifier.dart';
+import 'widgets/ip_octet_input.dart';
+
+enum _ConnectionInputMode { ip, domain, cloud }
 
 class RouterLoginScreen extends ConsumerStatefulWidget {
   const RouterLoginScreen({super.key});
@@ -18,16 +23,21 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController(text: 'الراوتر الرئيسي');
-  final _ipController = TextEditingController(text: '192.168.88.1');
+  final _ipController = TextEditingController(text: '10.0.0.1');
   final _portController = TextEditingController(text: '8728');
   final _userController = TextEditingController(text: 'admin');
   final _passController = TextEditingController();
 
+  int _activeTab = 0; // 0 = بيانات الدخول, 1 = الراوترات المسجلة
+  _ConnectionInputMode _connMode = _ConnectionInputMode.ip;
   bool _obscurePassword = true;
   bool _useSsl = false;
   bool _acceptSelfSigned = false;
   bool _useRest = false;
   bool _rememberMe = true;
+  bool _cleanDbOnLogin = true;
+  bool _fastSyncMode = false;
+  bool _showAdvanced = false;
   int? _selectedSavedRouterId;
   bool? _testResult;
   bool _isTesting = false;
@@ -54,17 +64,31 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
     }
   }
 
+  _ConnectionInputMode _detectMode(String host) {
+    final trimmed = host.trim();
+    if (trimmed.contains('.sn.mynetname.net')) {
+      return _ConnectionInputMode.cloud;
+    }
+    final ipv4 = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+    if (ipv4.hasMatch(trimmed)) {
+      return _ConnectionInputMode.ip;
+    }
+    return _ConnectionInputMode.domain;
+  }
+
   Future<void> _populateFromRouter(RoutersTableData router) async {
     setState(() {
       _selectedSavedRouterId = router.id;
       _nameController.text = router.name;
       _ipController.text = router.ipAddress;
+      _connMode = _detectMode(router.ipAddress);
       _portController.text = router.apiPort.toString();
       _userController.text = router.username;
       _useSsl = router.useSsl;
       _useRest = router.useRestApi;
       _rememberMe = true;
       _testResult = null;
+      _activeTab = 0;
     });
 
     final pass = await SecureStorageService.getRouterPassword(router.id);
@@ -80,12 +104,14 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
       _selectedSavedRouterId = null;
       _nameController.text = 'راوتر جديد';
       _ipController.text = '192.168.88.1';
+      _connMode = _ConnectionInputMode.ip;
       _portController.text =
           _useRest ? (_useSsl ? '443' : '80') : (_useSsl ? '8729' : '8728');
       _userController.text = 'admin';
       _passController.clear();
       _rememberMe = true;
       _testResult = null;
+      _activeTab = 0;
     });
   }
 
@@ -103,75 +129,86 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
   Widget build(BuildContext context) {
     final sessionState = ref.watch(sessionControllerProvider);
     final routersAsync = ref.watch(routersStreamProvider);
+    final routers = routersAsync.valueOrNull ?? const <RoutersTableData>[];
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
+              constraints: const BoxConstraints(maxWidth: 520),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Header & Logo Card
-                    _buildHeaderCard(),
-                    const SizedBox(height: 20),
+                    // 1. Compact Teal Rounded Header (MKCards style)
+                    _buildCompactHeader(isDark),
+                    const SizedBox(height: 12),
 
-                    // Saved Routers Selector (if any exist)
-                    routersAsync.when(
-                      data: (routers) {
-                        if (routers.isEmpty) return const SizedBox.shrink();
-                        return _buildSavedRoutersSelector(routers);
-                      },
-                      loading: () => const SizedBox.shrink(),
-                      error: (_, __) => const SizedBox.shrink(),
-                    ),
-                    const SizedBox(height: 16),
+                    // 2. Top Segmented Switcher: بيانات الدخول | الراوترات المسجّلة
+                    _buildTopTabSwitcher(routers.length, isDark),
+                    const SizedBox(height: 14),
 
-                    // Login Credentials Card
-                    _buildCredentialsCard(sessionState),
-                    const SizedBox(height: 20),
+                    if (_activeTab == 1)
+                      _buildSavedRoutersPanel(routers, isDark)
+                    else ...[
+                      // 3. Connection Method Selector (IP | Domain | Cloud)
+                      _buildConnectionModeRow(isDark),
+                      const SizedBox(height: 12),
 
-                    // Error Message Banner (if any)
-                    if (sessionState.errorMessage != null)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 16),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.danger.withValues(alpha: 0.1),
-                          border: Border.all(
-                              color: AppColors.danger.withValues(alpha: 0.3)),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.error_outline,
-                                color: AppColors.danger, size: 22),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                sessionState.errorMessage!,
-                                style: const TextStyle(
-                                  color: AppColors.danger,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                      // 4. Smart 4-Octet IP / Host + Port Row
+                      _buildHostAndPortRow(isDark),
+                      const SizedBox(height: 12),
+
+                      // 5. Username & Password fields
+                      _buildCredentialsFields(isDark),
+                      const SizedBox(height: 14),
+
+                      // Error Message Banner (if any)
+                      if (sessionState.errorMessage != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger.withValues(alpha: 0.1),
+                            border: Border.all(
+                                color:
+                                    AppColors.danger.withValues(alpha: 0.35)),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.error_outline,
+                                  color: AppColors.danger, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  sessionState.errorMessage!,
+                                  style: const TextStyle(
+                                    color: AppColors.danger,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
 
-                    // Action Buttons (Login & Ping)
-                    _buildActionButtons(sessionState),
-                    const SizedBox(height: 24),
+                      // 6. Triple Action Row (تسجيل الدخول | اختبار الاتصال | دخول تجريبي)
+                      _buildTripleActionRow(sessionState, isDark),
+                      const SizedBox(height: 16),
 
-                    // Footer & Developer Info
+                      // 7. Smart Login Options (خيارات الدخول)
+                      _buildLoginOptionsSection(isDark),
+                    ],
+                    const SizedBox(height: 20),
                     _buildFooter(),
                   ],
                 ),
@@ -183,65 +220,83 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
     );
   }
 
-  Widget _buildHeaderCard() {
+  Widget _buildCompactHeader(bool isDark) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
+          colors: [Color(0xFF0F766E), Color(0xFF0E6E74)],
+          begin: Alignment.centerRight,
+          end: Alignment.centerLeft,
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
-            blurRadius: 12,
+            color: const Color(0xFF0F766E).withValues(alpha: 0.25),
+            blurRadius: 10,
             offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Column(
+      child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: AppColors.cyanAccent.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.cyanAccent, width: 2),
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(
-              Icons.router_rounded,
-              size: 42,
-              color: AppColors.cyanAccent,
+            child: const Icon(Icons.router_rounded,
+                color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'MikroManager Pro',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'MikroManager Pro',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              final cur = ref.read(themeModeProvider);
+              ref.read(themeModeProvider.notifier).setThemeMode(
+                    cur == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+                  );
+            },
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                color: Colors.white,
+                size: 19,
+              ),
             ),
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'تسجيل الدخول إلى راوتر الميكروتك',
-            style: TextStyle(
-              color: Color(0xFF38BDF8),
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
             ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'سجل دخولك للوصول إلى لوحة التحكم وإدارة كروت الشبكة',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Color(0xFF94A3B8),
-              fontSize: 12,
+            child: const Text(
+              'v${AppUpdateService.currentVersionName}',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],
@@ -249,531 +304,651 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
     );
   }
 
-  Widget _buildSavedRoutersSelector(List<RoutersTableData> routers) {
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.bookmarks_outlined,
-                    size: 18, color: AppColors.cyanAccent),
-                const SizedBox(width: 8),
-                const Text(
-                  'أجهزة الراوتر المحفوظة:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: _clearFormForNewRouter,
-                  icon: const Icon(Icons.add, size: 16),
-                  label:
-                      const Text('راوتر جديد', style: TextStyle(fontSize: 12)),
-                  style: TextButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: routers.map((r) {
-                final isSelected = _selectedSavedRouterId == r.id;
-                final theme = Theme.of(context);
-                final isDark = theme.brightness == Brightness.dark;
-                return ChoiceChip(
-                  avatar: Icon(
-                    isSelected ? Icons.check_circle : Icons.router,
-                    size: 16,
-                    color: isSelected ? Colors.white : AppColors.primary,
-                  ),
-                  label: Text('${r.name} (${r.ipAddress})'),
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : theme.colorScheme.onSurface,
-                    fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 12,
-                  ),
-                  selected: isSelected,
-                  selectedColor: AppColors.primary,
-                  backgroundColor: isDark ? const Color(0xFF0F172A) : AppColors.surface,
-                  onSelected: (selected) {
-                    if (selected) {
-                      _populateFromRouter(r);
-                    }
-                  },
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCredentialsCard(SessionState sessionState) {
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      elevation: 3,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.lock_open_rounded,
-                    color: AppColors.cyanAccent, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  'بيانات الاتصال والاعتماد',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-
-            // Router Name
-            if (_selectedSavedRouterId == null && _rememberMe) ...[
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الراوتر للتمييز',
-                  hintText: 'مثال: الراوتر الرئيسي',
-                  prefixIcon: Icon(Icons.bookmark_outline),
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-
-            // IP Address
-            TextFormField(
-              controller: _ipController,
-              keyboardType: TextInputType.url,
-              validator: (val) {
-                if (val == null || val.trim().isEmpty) {
-                  return 'يرجى إدخال عنوان IP أو اسم المضيف';
-                }
-                return null;
-              },
-              decoration: const InputDecoration(
-                labelText: 'عنوان IP / المضيف *',
-                hintText: '192.168.88.1',
-                prefixIcon: Icon(Icons.language_rounded),
+  Widget _buildTopTabSwitcher(int savedCount, bool isDark) {
+    Widget tabBtn({
+      required String label,
+      required IconData icon,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+            decoration: BoxDecoration(
+              color: selected
+                  ? const Color(0xFF0E6E74)
+                  : (isDark ? const Color(0xFF1E293B) : Colors.white),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? const Color(0xFF0E6E74)
+                    : (isDark ? const Color(0xFF334155) : AppColors.border),
               ),
             ),
-            const SizedBox(height: 14),
-
-            // Port and Username Row
-            Row(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _portController,
-                    keyboardType: TextInputType.number,
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) return 'مطلوب';
-                      final p = int.tryParse(val.trim());
-                      if (p == null || p < 1 || p > 65535) return '1-65535';
-                      return null;
-                    },
-                    decoration: const InputDecoration(
-                      labelText: 'المنفذ *',
-                      hintText: '8728',
-                      prefixIcon: Icon(Icons.numbers),
-                    ),
-                  ),
+                Icon(
+                  icon,
+                  size: 18,
+                  color: selected
+                      ? Colors.white
+                      : (isDark ? Colors.white70 : AppColors.navyPrimary),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 3,
-                  child: TextFormField(
-                    controller: _userController,
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) {
-                        return 'يرجى إدخال اسم المستخدم';
-                      }
-                      return null;
-                    },
-                    decoration: const InputDecoration(
-                      labelText: 'اسم المستخدم *',
-                      hintText: 'admin',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Quick Port Chips (8728 / 8729)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                const Text('منافذ سريعة:',
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 12, color: AppColors.textSecondary)),
-                ActionChip(
-                  label:
-                      const Text('8728 (عادي)', style: TextStyle(fontSize: 11)),
-                  onPressed: () {
-                    setState(() {
-                      _portController.text = '8728';
-                      _useSsl = false;
-                      _useRest = false;
-                    });
-                  },
-                ),
-                ActionChip(
-                  label:
-                      const Text('8729 (SSL)', style: TextStyle(fontSize: 11)),
-                  onPressed: () {
-                    setState(() {
-                      _portController.text = '8729';
-                      _useSsl = true;
-                      _useRest = false;
-                    });
-                  },
-                ),
-              ],
-            ),
-            if (!_useSsl && _portController.text.trim() == '8728') ...[
-              const SizedBox(height: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                      color: AppColors.warning.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded,
-                        size: 18, color: AppColors.warning),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'المنفذ 8728 غير مشفر. استخدم 8729 (API-SSL) لتأمين الاتصال.',
-                        style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.warning,
-                            fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _portController.text = '8729';
-                          _useSsl = true;
-                        });
-                      },
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      child: const Text('تفعيل 8729',
-                          style: TextStyle(
-                              fontSize: 11, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-
-            // Password
-            TextFormField(
-              controller: _passController,
-              obscureText: _obscurePassword,
-              decoration: InputDecoration(
-                labelText: 'كلمة المرور',
-                hintText: 'اتركه فارغاً إن لم تكن هناك كلمة سر',
-                prefixIcon: const Icon(Icons.lock_outline),
-                suffixIcon: IconButton(
-                  icon: Icon(_obscurePassword
-                      ? Icons.visibility_off
-                      : Icons.visibility),
-                  onPressed: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Protocol Selection
-            const Text(
-              'بروتوكول الاتصال:',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: ChoiceChip(
-                    avatar: Icon(
-                      Icons.cable,
-                      size: 16,
-                      color: !_useRest
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: selected
                           ? Colors.white
-                          : Theme.of(context).colorScheme.onSurface,
+                          : (isDark ? Colors.white : AppColors.navyPrimary),
                     ),
-                    label: const Text('Socket API (8728)'),
-                    labelStyle: TextStyle(
-                      fontSize: 11,
-                      fontWeight:
-                          !_useRest ? FontWeight.bold : FontWeight.normal,
-                      color: !_useRest
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurface,
-                    ),
-                    selected: !_useRest,
-                    selectedColor: AppColors.primary,
-                    backgroundColor: Theme.of(context).brightness ==
-                            Brightness.dark
-                        ? const Color(0xFF0F172A)
-                        : Colors.white,
-                    onSelected: (selected) {
-                      if (selected) {
-                        setState(() {
-                          _useRest = false;
-                          _portController.text = _useSsl ? '8729' : '8728';
-                        });
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ChoiceChip(
-                    avatar: Icon(
-                      Icons.http,
-                      size: 16,
-                      color: _useRest
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurface,
-                    ),
-                    label: const Text('REST API (v7)'),
-                    labelStyle: TextStyle(
-                      fontSize: 11,
-                      fontWeight:
-                          _useRest ? FontWeight.bold : FontWeight.normal,
-                      color: _useRest
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurface,
-                    ),
-                    selected: _useRest,
-                    selectedColor: AppColors.primary,
-                    backgroundColor: Theme.of(context).brightness ==
-                            Brightness.dark
-                        ? const Color(0xFF0F172A)
-                        : Colors.white,
-                    onSelected: (selected) {
-                      if (selected) {
-                        setState(() {
-                          _useRest = true;
-                          _portController.text = _useSsl ? '443' : '80';
-                        });
-                      }
-                    },
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-
-            // Switches: SSL & Self-Signed
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('استخدام تشفير TLS/SSL (منفذ 8729)',
-                  style: TextStyle(fontSize: 13)),
-              value: _useSsl,
-              onChanged: (val) {
-                setState(() {
-                  _useSsl = val;
-                  if (_useRest) {
-                    _portController.text = _useSsl ? '443' : '80';
-                  } else {
-                    _portController.text = _useSsl ? '8729' : '8728';
-                  }
-                });
-              },
-            ),
-
-            if (_useSsl) ...[
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('قبول الشهادات ذاتية التوقيع (Self-Signed)',
-                    style: TextStyle(fontSize: 12)),
-                subtitle: const Text(
-                  'عند الموافقة للمرة الأولى، يحفظ التطبيق بصمة الشهادة ويتحقق منها في الاتصالات التالية.',
-                  style: TextStyle(fontSize: 10, color: AppColors.warning),
-                ),
-                value: _acceptSelfSigned,
-                onChanged: (val) =>
-                    setState(() => _acceptSelfSigned = val ?? false),
-              ),
-            ],
-
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('تذكر هذا الاتصال وحفظه للاتصال السريع',
-                  style: TextStyle(fontSize: 13)),
-              value: _rememberMe,
-              onChanged: (val) => setState(() => _rememberMe = val ?? true),
-            ),
-          ],
+          ),
         ),
-      ),
+      );
+    }
+
+    return Row(
+      children: [
+        tabBtn(
+          label: 'بيانات الدخول',
+          icon: Icons.login_rounded,
+          selected: _activeTab == 0,
+          onTap: () => setState(() => _activeTab = 0),
+        ),
+        const SizedBox(width: 10),
+        tabBtn(
+          label: savedCount > 0
+              ? 'الراوترات المسجّلة ($savedCount)'
+              : 'الراوترات المسجّلة',
+          icon: Icons.router_outlined,
+          selected: _activeTab == 1,
+          onTap: () => setState(() => _activeTab = 1),
+        ),
+      ],
     );
   }
 
-  Widget _buildActionButtons(SessionState sessionState) {
-    final isLocked = sessionState.isLocked;
+  Widget _buildConnectionModeRow(bool isDark) {
+    Widget modeBtn(String label, IconData icon, _ConnectionInputMode mode) {
+      final selected = _connMode == mode;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            setState(() {
+              _connMode = mode;
+              if (mode == _ConnectionInputMode.ip &&
+                  !RegExp(r'^\d{1,3}(\.\d{1,3}){3}$')
+                      .hasMatch(_ipController.text.trim())) {
+                _ipController.text = '10.0.0.1';
+              } else if (mode == _ConnectionInputMode.cloud &&
+                  !_ipController.text.contains('.')) {
+                _ipController.text = '';
+              }
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? const Color(0xFF0E6E74)
+                  : (isDark ? const Color(0xFF1E293B) : Colors.white),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: selected
+                    ? const Color(0xFF0E6E74)
+                    : (isDark ? const Color(0xFF334155) : AppColors.border),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected
+                      ? Colors.white
+                      : (isDark ? Colors.white70 : AppColors.navyPrimary),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: selected
+                          ? Colors.white
+                          : (isDark ? Colors.white : AppColors.navyPrimary),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Main Login Button
-        ElevatedButton(
-          onPressed:
-              (sessionState.isConnecting || isLocked) ? null : _handleLogin,
-          style: ElevatedButton.styleFrom(
-            backgroundColor:
-                isLocked ? AppColors.textSecondary : AppColors.cyanAccent,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            elevation: 4,
+        const Row(
+          children: [
+            Icon(Icons.settings_ethernet_rounded,
+                size: 17, color: AppColors.primary),
+            SizedBox(width: 6),
+            Text(
+              'طريقة الاتصال',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            modeBtn('عنوان (IP)', Icons.lan_outlined, _ConnectionInputMode.ip),
+            const SizedBox(width: 8),
+            modeBtn('رابط (Domain)', Icons.language_rounded,
+                _ConnectionInputMode.domain),
+            const SizedBox(width: 8),
+            modeBtn('كلاود / VPN', Icons.cloud_outlined,
+                _ConnectionInputMode.cloud),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHostAndPortRow(bool isDark) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 7,
+          child: _connMode == _ConnectionInputMode.ip
+              ? IpOctetInput(
+                  controller: _ipController,
+                  onChanged: (_) => setState(() => _testResult = null),
+                )
+              : TextFormField(
+                  controller: _ipController,
+                  textDirection: TextDirection.ltr,
+                  decoration: InputDecoration(
+                    labelText: _connMode == _ConnectionInputMode.cloud
+                        ? 'عنوان MikroTik Cloud / VPN'
+                        : 'النطاق أو الرابط (Domain)',
+                    hintText: _connMode == _ConnectionInputMode.cloud
+                        ? 'xxxx.sn.mynetname.net'
+                        : 'router.mynet.com',
+                    prefixIcon: Icon(
+                      _connMode == _ConnectionInputMode.cloud
+                          ? Icons.cloud_outlined
+                          : Icons.language_rounded,
+                      size: 19,
+                    ),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'أدخل العنوان' : null,
+                  onChanged: (_) => setState(() => _testResult = null),
+                ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isDark ? const Color(0xFF334155) : AppColors.border,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'بورت',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).textTheme.bodySmall?.color ??
+                        AppColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextFormField(
+                  controller: _portController,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'monospace',
+                  ),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(vertical: 4),
+                    filled: false,
+                  ),
+                  validator: (v) {
+                    final p = int.tryParse(v?.trim() ?? '');
+                    if (p == null || p < 1 || p > 65535) return 'خطأ';
+                    return null;
+                  },
+                ),
+              ],
+            ),
           ),
-          child: sessionState.isConnecting
-              ? const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCredentialsFields(bool isDark) {
+    return Column(
+      children: [
+        TextFormField(
+          controller: _userController,
+          decoration: const InputDecoration(
+            labelText: 'اسم المستخدم',
+            prefixIcon: Icon(Icons.person_outline_rounded),
+          ),
+          validator: (v) =>
+              (v == null || v.trim().isEmpty) ? 'أدخل اسم المستخدم' : null,
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _passController,
+          obscureText: _obscurePassword,
+          decoration: InputDecoration(
+            labelText: 'كلمة المرور',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                size: 20,
+              ),
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTripleActionRow(SessionState sessionState, bool isDark) {
+    return Row(
+      children: [
+        Expanded(
+          flex: 4,
+          child: SizedBox(
+            height: 46,
+            child: ElevatedButton(
+              onPressed: sessionState.isConnecting ? null : _handleLogin,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0E6E74),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: sessionState.isConnecting
+                  ? const SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2.5, color: Colors.white),
-                    ),
-                    SizedBox(width: 12),
-                    Text(
-                      'جاري التحقق والاتصال بالراوتر...',
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'تسجيل الدخول',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style:
-                          TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                     ),
-                  ],
-                )
-              : FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: SizedBox(
+            height: 46,
+            child: OutlinedButton(
+              onPressed: (_isTesting || sessionState.isConnecting)
+                  ? null
+                  : _handleTestPing,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                side: BorderSide(
+                  color: _testResult == true
+                      ? AppColors.success
+                      : (_testResult == false
+                          ? AppColors.danger
+                          : (isDark
+                              ? const Color(0xFF334155)
+                              : AppColors.border)),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              child: _isTesting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(
+                      _testResult == true
+                          ? 'متاح ✓'
+                          : (_testResult == false ? 'فشل ✕' : 'اختبار الاتصال'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: _testResult == true
+                            ? AppColors.success
+                            : (_testResult == false ? AppColors.danger : null),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: SizedBox(
+            height: 46,
+            child: OutlinedButton(
+              key: const ValueKey('demo-login-button'),
+              onPressed: sessionState.isConnecting ? null : _handleDemoLogin,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.addGreen,
+                side: BorderSide(
+                  color: AppColors.addGreen.withValues(alpha: 0.45),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              child: const Text(
+                'معاينة تجريبية',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoginOptionsSection(bool isDark) {
+    Widget optionTile({
+      required IconData icon,
+      required Color iconColor,
+      required String title,
+      String? subtitle,
+      required bool value,
+      required ValueChanged<bool> onChanged,
+    }) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : AppColors.border,
+          ),
+        ),
+        child: CheckboxListTile(
+          dense: true,
+          value: value,
+          activeColor: const Color(0xFF0E6E74),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          secondary: Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: iconColor),
+          ),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          subtitle: subtitle != null
+              ? Text(subtitle, style: const TextStyle(fontSize: 11))
+              : null,
+          onChanged: (v) => onChanged(v ?? false),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Row(
+          children: [
+            Icon(Icons.tune_rounded, size: 17, color: AppColors.primary),
+            SizedBox(width: 6),
+            Text(
+              'خيارات الدخول',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        optionTile(
+          icon: Icons.lock_rounded,
+          iconColor: const Color(0xFFD97706),
+          title: 'تذكر كلمة المرور (حفظ مشفر وآمن)',
+          value: _rememberMe,
+          onChanged: (v) => setState(() => _rememberMe = v),
+        ),
+        optionTile(
+          icon: Icons.sync_rounded,
+          iconColor: AppColors.primary,
+          title: 'دخول بعمل مزامنة وتنظيف لقاعدة البيانات',
+          value: _cleanDbOnLogin,
+          onChanged: (v) => setState(() => _cleanDbOnLogin = v),
+        ),
+        optionTile(
+          icon: Icons.bolt_rounded,
+          iconColor: const Color(0xFF0284C7),
+          title: 'مزامنة سريعة (تجاهل الجلسات الثقيلة لحماية المعالج)',
+          subtitle: 'موصى به عند الدخول السريع للطباعة في الشبكات الضخمة',
+          value: _fastSyncMode,
+          onChanged: (v) => setState(() => _fastSyncMode = v),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : AppColors.border,
+            ),
+          ),
+          child: Column(
+            children: [
+              SwitchListTile(
+                dense: true,
+                secondary: Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.admin_panel_settings_outlined,
+                      size: 18, color: Color(0xFF6366F1)),
+                ),
+                title: const Text(
+                  'خيارات متقدمة (SSL / REST / اسم الراوتر)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                value: _showAdvanced,
+                onChanged: (v) => setState(() => _showAdvanced = v),
+              ),
+              if (_showAdvanced)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                  child: Column(
                     children: [
-                      Icon(isLocked ? Icons.lock_clock : Icons.login_rounded,
-                          size: 22),
-                      const SizedBox(width: 8),
-                      Text(
-                        isLocked
-                            ? 'محظور مؤقتاً (${sessionState.remainingLockSeconds} ثانية)'
-                            : 'تسجيل الدخول والاتصال بالراوتر',
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold),
+                      const Divider(),
+                      TextFormField(
+                        controller: _nameController,
+                        decoration: const InputDecoration(
+                          labelText: 'اسم تعريفي للراوتر',
+                          prefixIcon: Icon(Icons.label_outline, size: 18),
+                          isDense: true,
+                        ),
+                      ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('اتصال مشفر SSL/TLS (8729 / 443)',
+                            style: TextStyle(fontSize: 12.5)),
+                        value: _useSsl,
+                        onChanged: (v) => setState(() {
+                          _useSsl = v;
+                          _portController.text = _useRest
+                              ? (v ? '443' : '80')
+                              : (v ? '8729' : '8728');
+                        }),
+                      ),
+                      if (_useSsl)
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('قبول شهادة راوتر موقّعة ذاتياً',
+                              style: TextStyle(fontSize: 12)),
+                          value: _acceptSelfSigned,
+                          onChanged: (v) =>
+                              setState(() => _acceptSelfSigned = v ?? false),
+                        ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('استخدام REST API (RouterOS v7 فقط)',
+                            style: TextStyle(fontSize: 12.5)),
+                        value: _useRest,
+                        onChanged: (v) => setState(() {
+                          _useRest = v;
+                          _portController.text = v
+                              ? (_useSsl ? '443' : '80')
+                              : (_useSsl ? '8729' : '8728');
+                        }),
                       ),
                     ],
                   ),
                 ),
+            ],
+          ),
         ),
-        const SizedBox(height: 12),
+      ],
+    );
+  }
 
-        // Test Connection Button
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _isTesting ? null : _handleTestPing,
-                icon: _isTesting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.network_check_rounded, size: 18),
-                label: const Text('فحص الاتصال فقط (Ping/Port)',
-                    style: TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.emeraldLight
-                      : AppColors.primary,
-                  side: BorderSide(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF334155)
-                        : const Color(0xFFCBD5E1),
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
+  Widget _buildSavedRoutersPanel(List<RoutersTableData> routers, bool isDark) {
+    if (routers.isEmpty) {
+      return Card(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              Icon(Icons.router_outlined,
+                  size: 48,
+                  color: AppColors.textSecondary.withValues(alpha: 0.5)),
+              const SizedBox(height: 10),
+              const Text(
+                'لا توجد راوترات مسجّلة بعد',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
-            ),
-            if (_testResult != null) ...[
-              const SizedBox(width: 8),
-              Chip(
-                avatar: Icon(
-                  _testResult! ? Icons.check_circle : Icons.cancel,
-                  color: Colors.white,
-                  size: 16,
-                ),
-                backgroundColor:
-                    _testResult! ? AppColors.success : AppColors.danger,
-                label: Text(
-                  _testResult! ? 'متاح' : 'غير متاح',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold),
-                ),
+              const SizedBox(height: 6),
+              const Text(
+                'أدخل بيانات الراوتر في تبويب "بيانات الدخول" مع تفعيل "تذكر كلمة المرور" ليُحفظ هنا.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: _clearFormForNewRouter,
+                icon: const Icon(Icons.add),
+                label: const Text('إضافة راوتر جديد'),
               ),
             ],
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        // Interactive Demo Preview Button
-        TextButton.icon(
-          key: const ValueKey('demo-login-button'),
-          onPressed: sessionState.isConnecting ? null : _handleDemoLogin,
-          icon: const Icon(Icons.preview_rounded, size: 18),
-          label: const Text(
-            'معاينة تجريبية لجميع الواجهات (وضع Demo بدون راوتر)',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.addGreen,
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final r in routers)
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               side: BorderSide(
-                color: AppColors.addGreen.withValues(alpha: 0.35),
+                color: _selectedSavedRouterId == r.id
+                    ? AppColors.primary
+                    : (isDark ? const Color(0xFF334155) : AppColors.border),
               ),
             ),
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: AppColors.primary.withValues(alpha: 0.14),
+                child: const Icon(Icons.router_rounded,
+                    color: AppColors.primary),
+              ),
+              title: Text(r.name,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(
+                '${r.ipAddress}:${r.apiPort} • ${r.username}${r.useSsl ? ' • SSL' : ''}',
+                style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+              onTap: () => _populateFromRouter(r),
+            ),
           ),
+        const SizedBox(height: 4),
+        OutlinedButton.icon(
+          onPressed: _clearFormForNewRouter,
+          icon: const Icon(Icons.add_circle_outline),
+          label: const Text('تسجيل الدخول براوتر جديد'),
         ),
       ],
     );
@@ -820,7 +995,6 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
     final password = _passController.text;
     final routerName = _nameController.text.trim();
 
-    // Port & TLS security policy check: require confirmation if connecting over public IP unencrypted
     final isPrivate = AppValidators.isPrivateOrLoopbackHost(ip);
     if (!isPrivate && !_useSsl && mounted) {
       final confirm = await showDialog<bool>(
@@ -836,7 +1010,7 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
           content: Text(
             'العنوان ($ip) ليس عنوان شبكة داخلية خاصة (RFC 1918).\n\n'
             'الاتصال عبر المنفذ $port غير المشفر عبر الإنترنت العام يعرض بيانات الدخول لاعتراض المتسللين.\n\n'
-            'هل ترغب بالمتابعة على مسؤوليتك أو التبديل إلى المنفذ 8729 المشفر (API-SSL)؟',
+            'هل ترغب بالمتابعة أو التبديل إلى المنفذ 8729 المشفر (API-SSL)؟',
             style: const TextStyle(fontSize: 13),
           ),
           actions: [
@@ -846,6 +1020,7 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
                 setState(() {
                   _portController.text = '8729';
                   _useSsl = true;
+                  _showAdvanced = true;
                 });
               },
               child: const Text('التبديل إلى 8729 (SSL)'),
@@ -860,7 +1035,6 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
           ],
         ),
       );
-
       if (confirm != true) return;
     }
 
@@ -874,13 +1048,15 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
           useRest: _useRest,
           label: routerName.isNotEmpty ? routerName : null,
           rememberMe: _rememberMe,
+          cleanDbOnLogin: _cleanDbOnLogin,
+          fastSyncMode: _fastSyncMode,
           existingConnectionId: _selectedSavedRouterId,
         );
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('✅ تم الاتصال وتسجيل الدخول بالراوتر بنجاح!'),
+          content: Text('تم الاتصال وتسجيل الدخول بالراوتر بنجاح!'),
           backgroundColor: AppColors.success,
           duration: Duration(seconds: 2),
         ),
@@ -894,7 +1070,7 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('✨ تم تفعيل وضع المعاينة التجريبي (CCR2004 RouterOS v7)'),
+          content: Text('تم تفعيل وضع المعاينة التجريبي (CCR2004 RouterOS v7)'),
           backgroundColor: AppColors.addGreen,
           duration: Duration(seconds: 2),
         ),
@@ -935,8 +1111,8 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
         SnackBar(
           content: Text(
             ok
-                ? '✅ منفذ الراوتر والاتصال متاح بنجاح!'
-                : '❌ تعذر الوصول إلى المنفذ $port على $ip',
+                ? 'منفذ الراوتر والاتصال متاح بنجاح!'
+                : 'تعذر الوصول إلى المنفذ $port على $ip',
           ),
           backgroundColor: ok ? AppColors.success : AppColors.danger,
           duration: const Duration(seconds: 2),

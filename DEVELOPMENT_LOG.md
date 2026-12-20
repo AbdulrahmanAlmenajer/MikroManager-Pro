@@ -94,6 +94,18 @@
 | `MikroManager-Pro-armeabi-v7a.apk` | **26.4 MB** (`27,678,047` بايت) | للهواتف القديمة (32-bit) |
 | `MikroManager-Pro-x86_64.apk` | **29.2 MB** (`30,575,530` بايت) | للمحاكيات وأجهزة x86_64 |
 
+---
+
+### المرحلة UI-1 — إعادة تصميم شاشة تسجيل الدخول (`RouterLoginScreen`) بترتيب `MKCards`
+- **التاريخ:** 2026-12-20
+- **الملفات المضافة / المعدّلة:**
+  - `UI_UX_MKCARDS_REDESIGN_PLAN.md` (جديد): خطة إعادة التصميم المستخلصة من لقطات `MKCards` الرسمية على Google Play.
+  - `lib/features/auth/presentation/widgets/ip_octet_input.dart` (جديد): مدخل IPv4 رباعي الخانات الذكي (`10 • 0 • 0 • 1`) مع انتقال تلقائي ودعم اللصق الكامل.
+  - `lib/features/auth/presentation/router_login_screen.dart`: إعادة تصميم كاملة بهيدر تيركوازي مدمج (تبديل المظهر + الإصدار)، مبدّل (`بيانات الدخول` / `الراوترات المسجلة`)، 3 طرق اتصال (`IP` / `Domain` / `Cloud`)، صف أزرار ثلاثي (`تسجيل الدخول` / `اختبار الاتصال` / `معاينة تجريبية`)، وخيارات دخول ذكية (`تذكر كلمة المرور`، `مزامنة وتنظيف القاعدة`، `مزامنة سريعة لحماية المعالج`، و`خيارات متقدمة`).
+  - `lib/core/session/session_controller.dart`، `subscribers_repository.dart`، `reports_notifier.dart`: دعم `fastSyncModeProvider` و`cleanDbOnLogin`.
+- **نتيجة التحقق:** `dart analyze` = `No issues found!`.
+
+
 
 
 

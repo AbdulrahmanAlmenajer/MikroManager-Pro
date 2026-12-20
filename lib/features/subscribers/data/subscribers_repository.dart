@@ -335,17 +335,24 @@ class SubscribersRepository {
     Map<String, ApDevicesTableData> cachedMacToAp = const {},
     List<Map<String, dynamic>>? preloadedUsers,
     List<Map<String, dynamic>>? preloadedSessions,
+    bool fastSyncOnlyActiveSessions = false,
   }) async {
     final usersRes = preloadedUsers ?? await adapter.getUserManagerUsers();
     List<Map<String, dynamic>> sessionsRes = const [];
     bool sessionsFallbackToActiveOnly = false;
     String? sessionErrorMessage;
     try {
-      // Always fetch full session table with lean proplist so Today, Yesterday,
-      // Weekly, Monthly, and Yearly dates & GB totals are real. Fall back to activeOnly
-      // ONLY if the router rejects or times out on the full table.
-      sessionsRes = preloadedSessions ??
-          await adapter.getUserManagerSessions(activeOnly: false);
+      if (fastSyncOnlyActiveSessions) {
+        sessionsFallbackToActiveOnly = true;
+        sessionsRes = preloadedSessions ??
+            await adapter.getUserManagerSessions(activeOnly: true);
+      } else {
+        // Fetch full session table with lean proplist so Today, Yesterday,
+        // Weekly, Monthly, and Yearly dates & GB totals are real. Fall back to activeOnly
+        // ONLY if the router rejects or times out on the full table.
+        sessionsRes = preloadedSessions ??
+            await adapter.getUserManagerSessions(activeOnly: false);
+      }
     } catch (e) {
       sessionsFallbackToActiveOnly = true;
       sessionErrorMessage = e.toString();

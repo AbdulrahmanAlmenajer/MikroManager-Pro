@@ -289,12 +289,14 @@ final honestReportProvider = FutureProvider<HonestReportData>((ref) async {
       percent: 0.42,
     );
     try {
+      final isFastSync = ref.read(fastSyncModeProvider);
       final bundle = await subscribersRepo.getUserManSubscribersWithSessions(
         session.adapter,
         knownAps: knownAps,
         macToInterface: macToInterface,
         ipToMac: ipToMac,
         cachedMacToAp: cachedMacToAp,
+        fastSyncOnlyActiveSessions: isFastSync,
       );
       allSubscribers.addAll(bundle.subscribers);
       sessionDailyBuckets = bundle.dailySessionBuckets;

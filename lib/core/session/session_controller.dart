@@ -14,6 +14,10 @@ import '../../features/routers/domain/routers_notifier.dart';
 import '../../features/routers/data/routers_repository.dart';
 import 'router_session.dart';
 
+/// When enabled at login, skips heavy historical session dumps for instant
+/// low-CPU router login (ideal for 20k+ card routers when only printing cards).
+final fastSyncModeProvider = StateProvider<bool>((ref) => false);
+
 enum SessionStatus {
   unauthenticated,
   connecting,
@@ -83,6 +87,8 @@ class SessionController extends StateNotifier<SessionState> {
     bool acceptSelfSigned = false,
     bool useRest = false,
     bool rememberMe = true,
+    bool cleanDbOnLogin = true,
+    bool fastSyncMode = false,
     String? label,
     int? existingConnectionId,
   }) async {
@@ -228,11 +234,14 @@ class SessionController extends StateNotifier<SessionState> {
 
       // 5.5 Prepare local database & purge stale/old synced rows for this connection
       // (preserves saved routers, templates, batches, prices, payments, and PDF archives).
-      try {
-        await _ref
-            .read(databaseProvider)
-            .prepareAndCleanSyncTablesForLogin(connectionId);
-      } catch (_) {}
+      if (cleanDbOnLogin) {
+        try {
+          await _ref
+              .read(databaseProvider)
+              .prepareAndCleanSyncTablesForLogin(connectionId);
+        } catch (_) {}
+      }
+      _ref.read(fastSyncModeProvider.notifier).state = fastSyncMode;
 
       final session = RouterSession(
         connectionId: connectionId,
@@ -319,14 +328,7 @@ class SessionController extends StateNotifier<SessionState> {
       } catch (_) {}
 
       await _seedDemoDatabaseIfEmpty(connectionId);
-
-      // 5.5 Prepare local database & purge stale/old synced rows for this connection
-      // (preserves saved routers, templates, batches, prices, payments, and PDF archives).
-      try {
-        await _ref
-            .read(databaseProvider)
-            .prepareAndCleanSyncTablesForLogin(connectionId);
-      } catch (_) {}
+      _ref.read(fastSyncModeProvider.notifier).state = false;
 
       final session = RouterSession(
         connectionId: connectionId,

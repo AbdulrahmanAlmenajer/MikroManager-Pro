@@ -721,37 +721,40 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
       required bool value,
       required ValueChanged<bool> onChanged,
     }) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
           color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : AppColors.border,
-          ),
-        ),
-        child: CheckboxListTile(
-          dense: true,
-          value: value,
-          activeColor: const Color(0xFF0E6E74),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          secondary: Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isDark ? const Color(0xFF334155) : AppColors.border,
             ),
-            child: Icon(icon, size: 18, color: iconColor),
           ),
-          title: Text(
-            title,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          child: CheckboxListTile(
+            dense: true,
+            value: value,
+            activeColor: const Color(0xFF0E6E74),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            secondary: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: iconColor),
+            ),
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            subtitle: subtitle != null
+                ? Text(subtitle, style: const TextStyle(fontSize: 11))
+                : null,
+            onChanged: (v) => onChanged(v ?? false),
           ),
-          subtitle: subtitle != null
-              ? Text(subtitle, style: const TextStyle(fontSize: 11))
-              : null,
-          onChanged: (v) => onChanged(v ?? false),
         ),
       );
     }
@@ -792,11 +795,12 @@ class _RouterLoginScreenState extends ConsumerState<RouterLoginScreen> {
           value: _fastSyncMode,
           onChanged: (v) => setState(() => _fastSyncMode = v),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        Material(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
+            side: BorderSide(
               color: isDark ? const Color(0xFF334155) : AppColors.border,
             ),
           ),

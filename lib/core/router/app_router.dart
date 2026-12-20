@@ -24,6 +24,9 @@ import '../../features/access_points/presentation/ap_devices_screen.dart';
 import '../../features/backup/presentation/backup_screen.dart';
 import '../../features/topology/presentation/network_topology_screen.dart';
 import '../../features/settings/presentation/wireguard_helper_screen.dart';
+import '../../features/settings/presentation/profile_screen.dart';
+import '../../features/settings/presentation/help_guide_screen.dart';
+import '../../features/expenses/presentation/expenses_screen.dart';
 import '../../features/hotspot/presentation/hotspot_login_preview_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -174,6 +177,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/pdf-archive',
         builder: (context, state) => const PdfArchiveScreen(),
+      ),
+      GoRoute(
+        path: '/expenses',
+        builder: (context, state) => const ExpensesScreen(),
+      ),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(
+        path: '/help',
+        builder: (context, state) => const HelpGuideScreen(),
       ),
     ],
   );

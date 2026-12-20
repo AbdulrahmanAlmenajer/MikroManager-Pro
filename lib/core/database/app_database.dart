@@ -87,6 +87,19 @@ class AppDatabase extends _$AppDatabase {
             'CREATE INDEX IF NOT EXISTS idx_checkpoints_status ON task_checkpoints_table(status);');
         await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_card_daily_usage_conn_date ON card_daily_usage(connection_id, date);');
+        await customStatement('''
+          CREATE TABLE IF NOT EXISTS network_expenses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            connection_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'أخرى',
+            amount REAL NOT NULL,
+            note TEXT,
+            spent_at INTEGER NOT NULL
+          );
+        ''');
+        await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_network_expenses_conn_date ON network_expenses(connection_id, spent_at);');
       },
       onCreate: (Migrator m) async {
         await m.createAll();

@@ -167,12 +167,12 @@ class DashboardScreen extends ConsumerWidget {
       foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
       elevation: 0.6,
       surfaceTintColor: Colors.transparent,
-      titleSpacing: 12,
+      titleSpacing: 10,
       title: Row(
         children: [
           // Connection Status Pill
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
               color: (connected ? AppColors.addGreen : AppColors.danger)
                   .withValues(alpha: 0.13),
@@ -186,18 +186,18 @@ class DashboardScreen extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 7,
-                  height: 7,
+                  width: 6,
+                  height: 6,
                   decoration: BoxDecoration(
                     color: connected ? AppColors.addGreen : AppColors.danger,
                     shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Text(
                   connected ? 'متصل' : 'غير متصل',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                     color: connected ? AppColors.addGreen : AppColors.danger,
                   ),
@@ -205,36 +205,45 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Flexible(
+            flex: 2,
             child: Text(
               session?.username ?? 'admin',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 12.5,
                 fontWeight: FontWeight.bold,
                 color: isDark ? Colors.white : const Color(0xFF0F172A),
               ),
             ),
           ),
-          const Spacer(),
-          Text(
-            'MikroManager',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15.5,
-              color: isDark ? AppColors.emeraldLight : const Color(0xFF0E6E74),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 3,
+            child: Text(
+              'MikroManager',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14.5,
+                color: isDark ? AppColors.emeraldLight : const Color(0xFF0E6E74),
+              ),
             ),
           ),
-          const Spacer(),
         ],
       ),
       actions: [
         IconButton(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
           icon: Icon(
             isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-            size: 20,
+            size: 19,
             color: iconColor,
           ),
           tooltip: 'تبديل الوضع الداكن / الفاتح',
@@ -246,19 +255,26 @@ class DashboardScreen extends ConsumerWidget {
           },
         ),
         IconButton(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
           icon: const Icon(Icons.logout_rounded,
-              size: 20, color: AppColors.danger),
+              size: 19, color: AppColors.danger),
           tooltip: 'تبديل الراوتر / تسجيل الخروج',
           onPressed: () async {
             await ref.read(sessionControllerProvider.notifier).logout();
           },
         ),
         IconButton(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
           icon: const Icon(Icons.power_settings_new_rounded,
-              size: 20, color: AppColors.danger),
+              size: 19, color: AppColors.danger),
           tooltip: 'خروج آمن من التطبيق',
           onPressed: () => AppExitService.confirmAndExit(context, ref),
         ),
+        const SizedBox(width: 4),
       ],
     );
   }

@@ -971,7 +971,7 @@ class DashboardScreen extends ConsumerWidget {
         title: 'نظام اليوزرمنجر',
         icon: Icons.people_alt_rounded,
         color: const Color(0xFF0E6E74),
-        onTap: () => context.push('/userman'),
+        onTap: () => context.push('/userman-hub'),
       ),
       _ServiceTileData(
         title: 'نظام الهوتسبوت',

@@ -73,13 +73,17 @@ class UsermanState {
     }
     if (statusFilter != null && statusFilter != 'all') {
       if (statusFilter == 'active') {
-        list = list
-            .where((u) => u.status == CardStatus.active || u.isUsed)
-            .toList();
+        list = list.where((u) => u.status == CardStatus.active).toList();
       } else if (statusFilter == 'unused') {
         list = list
-            .where((u) => !u.isUsed && u.status != CardStatus.disabled)
+            .where((u) =>
+                u.status == CardStatus.newCard ||
+                (!u.isUsed &&
+                    u.status != CardStatus.disabled &&
+                    u.status != CardStatus.expired))
             .toList();
+      } else if (statusFilter == 'expired') {
+        list = list.where((u) => u.status == CardStatus.expired).toList();
       } else if (statusFilter == 'disabled') {
         list = list.where((u) => u.status == CardStatus.disabled).toList();
       }
@@ -262,13 +266,21 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
                 '0') ??
             0;
 
+        final actualProfileRaw = u['actual-profile']?.toString().trim() ?? '';
+        final endTimeRaw = u['end-time']?.toString().toLowerCase() ?? '';
+        final hasUsage =
+            (uptime != null && uptime.isNotEmpty && uptime != '0s') ||
+                (bIn + bOut > 0);
+
         CardStatus status = CardStatus.newCard;
         if (isDisabled) {
           status = CardStatus.disabled;
         } else if (isActive) {
           status = CardStatus.active;
-        } else if ((uptime != null && uptime.isNotEmpty && uptime != '0s') ||
-            (bIn + bOut > 0)) {
+        } else if (endTimeRaw == 'expired' ||
+            (hasUsage && !adapter.isV7 && actualProfileRaw.isEmpty)) {
+          status = CardStatus.expired;
+        } else if (hasUsage) {
           status = CardStatus.active;
         }
 
@@ -478,6 +490,46 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
       state = state.copyWith(
           isLoading: false, errorMessage: 'فشل حذف المستخدم: ${e.toString()}');
       return false;
+    }
+  }
+
+  /// CPU-safe throttled bulk removal for selected User Manager cards.
+  Future<int> removeUsersBulk(List<UnifiedCardModel> cards) async {
+    final session = _ref.read(sessionControllerProvider).session;
+    if (session != null && !session.canDeleteData) {
+      state = state.copyWith(
+        errorMessage:
+            RouterSession.deniedMessageFor(RouterActionPermission.deleteData),
+      );
+      return 0;
+    }
+    if (cards.isEmpty) return 0;
+    try {
+      final adapter = await _ref.read(activeAdapterProvider.future);
+      if (adapter == null) return 0;
+
+      int deleted = 0;
+      for (int i = 0; i < cards.length; i++) {
+        final c = cards[i];
+        final ok = await _repo.removeUser(
+          adapter: adapter,
+          id: c.id,
+          username: c.username,
+        );
+        if (ok) deleted++;
+        if ((i + 1) % 10 == 0) {
+          await Future.delayed(const Duration(milliseconds: 35));
+        }
+      }
+      if (deleted > 0) {
+        await refreshAll();
+      }
+      return deleted;
+    } on Exception catch (e) {
+      state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'فشل الحذف الجماعي: ${e.toString()}');
+      return 0;
     }
   }
 

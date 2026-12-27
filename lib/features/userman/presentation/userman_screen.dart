@@ -11,7 +11,8 @@ import '../domain/um_profile_model.dart';
 import '../domain/userman_notifier.dart';
 
 class UsermanScreen extends ConsumerStatefulWidget {
-  const UsermanScreen({super.key});
+  final int initialTab;
+  const UsermanScreen({super.key, this.initialTab = 0});
 
   @override
   ConsumerState<UsermanScreen> createState() => _UsermanScreenState();
@@ -19,15 +20,24 @@ class UsermanScreen extends ConsumerStatefulWidget {
 
 class _UsermanScreenState extends ConsumerState<UsermanScreen>
     with SingleTickerProviderStateMixin {
+  static const int _pageSize = 50;
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String? _selectedProfileFilter;
+  String _statusFilter = 'all';
+  int _currentPage = 0;
+  bool _selectionMode = false;
+  final Set<String> _selectedIds = {};
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 4),
+    );
     _tabController.addListener(() {
       if (mounted) setState(() {});
     });
@@ -384,155 +394,409 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
 
   Widget _buildUsersTab(UsermanState state) {
     final filtered = state.filteredUsers;
+    final totalPages =
+        filtered.isEmpty ? 1 : ((filtered.length - 1) ~/ _pageSize) + 1;
+    final safePage = _currentPage.clamp(0, totalPages - 1);
+    final startIdx = safePage * _pageSize;
+    final endIdx = (startIdx + _pageSize).clamp(0, filtered.length);
+    final pageItems =
+        filtered.isEmpty ? const <UnifiedCardModel>[] : filtered.sublist(startIdx, endIdx);
 
-    if (filtered.isEmpty) {
-      final isSearching =
-          _searchQuery.isNotEmpty || _selectedProfileFilter != null;
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              isSearching
-                  ? Icons.search_off_outlined
-                  : Icons.person_off_outlined,
-              size: 64,
-              color: AppColors.textSecondary.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              isSearching
-                  ? 'لا توجد بطاقات مطابقة لمعايير البحث'
-                  : 'لا توجد بطاقات مسجلة في User Manager',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-            if (isSearching) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () {
+    return Column(
+      children: [
+        // Status Filter Chips + Multi-select toggle
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            children: [
+              for (final entry in const [
+                ('all', 'الكل'),
+                ('active', 'النشطة'),
+                ('unused', 'الجاهزة'),
+                ('expired', 'المنتهية'),
+                ('disabled', 'المعطلة'),
+              ])
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
+                    selected: _statusFilter == entry.$1,
+                    onSelected: (_) {
+                      setState(() {
+                        _statusFilter = entry.$1;
+                        _currentPage = 0;
+                        _selectedIds.clear();
+                      });
+                      ref
+                          .read(usermanControllerProvider.notifier)
+                          .setStatusFilter(entry.$1);
+                    },
+                  ),
+                ),
+              const SizedBox(width: 4),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                avatar: Icon(
+                  _selectionMode
+                      ? Icons.check_box_rounded
+                      : Icons.checklist_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  _selectionMode
+                      ? 'إلغاء التحديد (${_selectedIds.length})'
+                      : 'تحديد متعدد',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: _selectionMode,
+                onSelected: (v) {
                   setState(() {
-                    _searchCtrl.clear();
-                    _searchQuery = '';
-                    _selectedProfileFilter = null;
+                    _selectionMode = v;
+                    if (!v) _selectedIds.clear();
                   });
-                  ref
-                      .read(usermanControllerProvider.notifier)
-                      .setSearchQuery('');
-                  ref
-                      .read(usermanControllerProvider.notifier)
-                      .setProfileFilter(null);
                 },
-                icon: const Icon(Icons.clear),
-                label: const Text('مسح الفلاتر'),
               ),
             ],
-          ],
+          ),
         ),
-      );
-    }
 
-    return RefreshIndicator(
-      onRefresh: () =>
-          ref.read(usermanControllerProvider.notifier).refreshAll(),
-      child: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: filtered.length,
-        itemBuilder: (context, index) {
-          final user = filtered[index];
-          final id = user.id;
-          final username = user.username;
-          final profile = user.profile;
-          final uptime = user.uptime ?? '-';
-          final comment = user.comment;
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: user.status == CardStatus.active
-                    ? AppColors.success.withValues(alpha: 0.15)
-                    : (user.status == CardStatus.disabled
-                        ? AppColors.danger.withValues(alpha: 0.15)
-                        : AppColors.cyanAccent.withValues(alpha: 0.15)),
-                child: Icon(
-                  user.status == CardStatus.active
-                      ? Icons.flash_on
-                      : (user.status == CardStatus.disabled
-                          ? Icons.block
-                          : Icons.person),
-                  color: user.status == CardStatus.active
-                      ? AppColors.success
-                      : (user.status == CardStatus.disabled
-                          ? AppColors.danger
-                          : AppColors.cyanAccent),
-                ),
-              ),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(username,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15)),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.navyPrimary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      user.status.labelArabic,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: user.status == CardStatus.active
-                            ? AppColors.success
-                            : AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              subtitle: Text(
-                'البروفايل: $profile | الاستهلاك: $uptime'
-                '${comment != null ? "\nملاحظة: $comment" : ""}',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.textSecondary),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.share_outlined,
-                        color: AppColors.primary, size: 20),
-                    tooltip: 'مشاركة / بيع سريع للكرت',
-                    onPressed: () => QuickShareCardSheet.show(
-                      context,
-                      username: username,
-                      password: user.password,
-                      profile: profile,
-                      price: user.price,
-                      cardType: 'usermanager',
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline,
-                        color: AppColors.danger),
-                    tooltip: 'حذف المشترك',
-                    onPressed: () => _confirmDeleteUser(context, id, username),
-                  ),
-                ],
+        // Bulk Action Bar when multi-select is active
+        if (_selectionMode)
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppColors.danger.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppColors.danger.withValues(alpha: 0.35),
               ),
             ),
-          );
-        },
-      ),
+            child: Row(
+              children: [
+                Text(
+                  'محدد: ${_selectedIds.length}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 12.5),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact),
+                  onPressed: () {
+                    setState(() {
+                      if (_selectedIds.length == pageItems.length) {
+                        _selectedIds.clear();
+                      } else {
+                        _selectedIds.addAll(pageItems.map((e) => e.id));
+                      }
+                    });
+                  },
+                  child: Text(
+                    _selectedIds.length == pageItems.length
+                        ? 'إلغاء تحديد الصفحة'
+                        : 'تحديد الصفحة (${pageItems.length})',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const Spacer(),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.danger,
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _selectedIds.isEmpty
+                      ? null
+                      : () async {
+                          final selectedCards = filtered
+                              .where((u) => _selectedIds.contains(u.id))
+                              .toList();
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('حذف الكروت المحددة'),
+                              content: Text(
+                                  'سيتم حذف ${selectedCards.length} كرت من User Manager. هل تريد المتابعة؟'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('إلغاء'),
+                                ),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.danger),
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('حذف الآن'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok != true || !mounted) return;
+                          final deleted = await ref
+                              .read(usermanControllerProvider.notifier)
+                              .removeUsersBulk(selectedCards);
+                          if (!mounted) return;
+                          setState(() {
+                            _selectedIds.clear();
+                            _selectionMode = false;
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('تم حذف $deleted كرت بنجاح'),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.delete_sweep_rounded, size: 17),
+                  label: const Text('حذف المحدد',
+                      style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+
+        // Main Paginated List
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _searchQuery.isNotEmpty ||
+                                _selectedProfileFilter != null ||
+                                _statusFilter != 'all'
+                            ? Icons.search_off_outlined
+                            : Icons.person_off_outlined,
+                        size: 64,
+                        color: AppColors.textSecondary.withValues(alpha: 0.5),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _searchQuery.isNotEmpty ||
+                                _selectedProfileFilter != null ||
+                                _statusFilter != 'all'
+                            ? 'لا توجد بطاقات مطابقة للفلاتر الحالية'
+                            : 'لا توجد بطاقات مسجلة في User Manager',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                      if (_searchQuery.isNotEmpty ||
+                          _selectedProfileFilter != null ||
+                          _statusFilter != 'all') ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _searchCtrl.clear();
+                              _searchQuery = '';
+                              _selectedProfileFilter = null;
+                              _statusFilter = 'all';
+                              _currentPage = 0;
+                            });
+                            ref
+                                .read(usermanControllerProvider.notifier)
+                                .setSearchQuery('');
+                            ref
+                                .read(usermanControllerProvider.notifier)
+                                .setProfileFilter(null);
+                            ref
+                                .read(usermanControllerProvider.notifier)
+                                .setStatusFilter('all');
+                          },
+                          icon: const Icon(Icons.clear),
+                          label: const Text('مسح الفلاتر'),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () =>
+                      ref.read(usermanControllerProvider.notifier).refreshAll(),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 80),
+                    itemCount: pageItems.length,
+                    itemBuilder: (context, index) {
+                      final user = pageItems[index];
+                      final id = user.id;
+                      final username = user.username;
+                      final profile = user.profile;
+                      final uptime = user.uptime ?? '-';
+                      final comment = user.comment;
+                      final isSelected = _selectedIds.contains(id);
+
+                      final statusColor = switch (user.status) {
+                        CardStatus.active => AppColors.success,
+                        CardStatus.expired => AppColors.warning,
+                        CardStatus.disabled => AppColors.danger,
+                        _ => AppColors.cyanAccent,
+                      };
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          onLongPress: () {
+                            setState(() {
+                              _selectionMode = true;
+                              _selectedIds.add(id);
+                            });
+                          },
+                          onTap: _selectionMode
+                              ? () {
+                                  setState(() {
+                                    if (isSelected) {
+                                      _selectedIds.remove(id);
+                                    } else {
+                                      _selectedIds.add(id);
+                                    }
+                                  });
+                                }
+                              : null,
+                          leading: _selectionMode
+                              ? Checkbox(
+                                  value: isSelected,
+                                  onChanged: (v) {
+                                    setState(() {
+                                      if (v == true) {
+                                        _selectedIds.add(id);
+                                      } else {
+                                        _selectedIds.remove(id);
+                                      }
+                                    });
+                                  },
+                                )
+                              : CircleAvatar(
+                                  backgroundColor:
+                                      statusColor.withValues(alpha: 0.15),
+                                  child: Icon(
+                                    user.status == CardStatus.active
+                                        ? Icons.flash_on
+                                        : (user.status == CardStatus.disabled
+                                            ? Icons.block
+                                            : (user.status == CardStatus.expired
+                                                ? Icons.timer_off_outlined
+                                                : Icons.person)),
+                                    color: statusColor,
+                                  ),
+                                ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(username,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14.5)),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: statusColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  user.status.labelArabic,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: statusColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            'البروفايل: $profile | الاستهلاك: $uptime'
+                            '${comment != null && comment.isNotEmpty ? "\nملاحظة: $comment" : ""}',
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                          trailing: _selectionMode
+                              ? null
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.share_outlined,
+                                          color: AppColors.primary, size: 20),
+                                      tooltip: 'مشاركة / بيع سريع للكرت',
+                                      onPressed: () =>
+                                          QuickShareCardSheet.show(
+                                        context,
+                                        username: username,
+                                        password: user.password,
+                                        profile: profile,
+                                        price: user.price,
+                                        cardType: 'usermanager',
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline,
+                                          color: AppColors.danger),
+                                      tooltip: 'حذف المشترك',
+                                      onPressed: () => _confirmDeleteUser(
+                                          context, id, username),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
+
+        // Fast Pagination Bar (50 per page)
+        if (filtered.length > _pageSize)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(context).dividerColor.withValues(alpha: 0.25),
+                ),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact),
+                  onPressed: safePage > 0
+                      ? () => setState(() => _currentPage = safePage - 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                  label: const Text('السابق', style: TextStyle(fontSize: 12)),
+                ),
+                Text(
+                  'صفحة ${safePage + 1} / $totalPages  •  (${startIdx + 1}-$endIdx من ${filtered.length})',
+                  style: const TextStyle(
+                      fontSize: 11.5, fontWeight: FontWeight.bold),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact),
+                  onPressed: safePage < totalPages - 1
+                      ? () => setState(() => _currentPage = safePage + 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                  label: const Text('التالي', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

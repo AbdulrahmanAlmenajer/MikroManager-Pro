@@ -18,6 +18,8 @@ import '../../features/vouchers/presentation/print_preview_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/userman/presentation/userman_screen.dart';
+import '../../features/userman/presentation/userman_hub_screen.dart';
+import '../../features/userman/presentation/expired_cleanup_wizard_screen.dart';
 import '../../features/userman/presentation/um_diagnostic_screen.dart';
 import '../../features/routers/presentation/routers_screen.dart';
 import '../../features/telegram_bot/presentation/telegram_settings_screen.dart';
@@ -121,8 +123,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/userman-hub',
+        builder: (context, state) => const UsermanHubScreen(),
+      ),
+      GoRoute(
+        path: '/userman/cleanup',
+        builder: (context, state) => const ExpiredCleanupWizardScreen(),
+      ),
+      GoRoute(
         path: '/userman',
-        builder: (context, state) => const UsermanScreen(),
+        builder: (context, state) {
+          final tab = int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+          return UsermanScreen(initialTab: tab);
+        },
       ),
       GoRoute(
         path: '/userman/print',

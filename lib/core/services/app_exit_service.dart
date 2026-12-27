@@ -7,6 +7,7 @@ import '../database/database_provider.dart';
 import '../session/session_controller.dart';
 import '../tasks/task_runner.dart';
 import '../utils/local_file_helper.dart';
+import 'background_operation_service.dart';
 
 class AppExitService {
   static DateTime? _lastBackPressTime;
@@ -135,21 +136,31 @@ class AppExitService {
     } catch (_) {}
 
     try {
-      // 3. Close Drift database connection on native exit only
-      if (!kIsWeb) {
-        final db = ref.read(databaseProvider);
-        await db.close();
-      }
+      // 2.5 Stop any active foreground notification / wakelock cleanly
+      await BackgroundOperationService.stop();
     } catch (_) {}
 
-    // 4. Terminate process cleanly
+    // 3. Terminate / background cleanly
     if (kIsWeb) {
       return;
     }
     if (defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS) {
+      // IMPORTANT: On Android/iOS, SystemNavigator.pop() only finishes the Activity
+      // and keeps the Dart VM & Riverpod ProviderScope alive in memory.
+      // Closing `databaseProvider` here permanently destroys the Drift background
+      // isolate channel and causes "connection was closed" errors on app reopen!
+      // Instead, flush WAL safely to disk and leave the Drift connection alive.
+      try {
+        final db = ref.read(databaseProvider);
+        await db.customStatement('PRAGMA wal_checkpoint(PASSIVE);');
+      } catch (_) {}
       await SystemNavigator.pop();
     } else {
+      try {
+        final db = ref.read(databaseProvider);
+        await db.close();
+      } catch (_) {}
       LocalFileHelper.exitProcess();
     }
   }

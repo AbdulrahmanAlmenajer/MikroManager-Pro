@@ -137,6 +137,16 @@
     - `MikroManager-Pro-armeabi-v7a.apk`: **26.5 MB** (`27,744,399` بايت)
     - `MikroManager-Pro-x86_64.apk`: **29.2 MB** (`30,576,350` بايت)
 
+---
+
+### إصلاح عاجل (Hotfix) — منع خطأ `isolate channel, but the connection was closed` عند إعادة فتح التطبيق على أندرويد
+- **التاريخ:** 2026-12-27
+- **السبب الجذري:** في `lib/core/services/app_exit_service.dart` كانت دالة `performCleanExit` تُغلق قاعدة البيانات (`await db.close()`) قبل استدعاء `SystemNavigator.pop()` على أندرويد. وبما أن `SystemNavigator.pop()` ينهي الـ Activity فقط مع بقاء العملية و`ProviderScope` حية في الذاكرة، فعند إعادة فتح التطبيق كانت `databaseProvider` تُعيد نسخة مغلقة من قناة Drift Isolate فيفشل تحديث جدول `routers` أثناء تسجيل الدخول.
+- **الإصلاح:**
+  - `lib/core/services/app_exit_service.dart`: على أندرويد/iOS يتم تنفيذ `PRAGMA wal_checkpoint(PASSIVE);` وإيقاف الخدمة الخلفية `BackgroundOperationService.stop()` دون إغلاق `databaseProvider`، بينما يُغلق `db.close()` فقط على سطح المكتب قبل إنهاء العملية بالكامل.
+  - `test/ui_redesign_test.dart`: إضافة اختبار آلي يؤكد بقاء قاعدة البيانات مفتوحة وقابلة للكتابة بعد `performCleanExit` (`8/8` ناجح).
+
+
 
 
 

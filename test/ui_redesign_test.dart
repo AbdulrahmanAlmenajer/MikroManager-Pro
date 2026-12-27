@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mikro_manager_pro/core/database/app_database.dart';
 import 'package:mikro_manager_pro/core/database/database_provider.dart';
+import 'package:mikro_manager_pro/core/services/app_exit_service.dart';
 import 'package:mikro_manager_pro/features/auth/presentation/router_login_screen.dart';
 import 'package:mikro_manager_pro/features/auth/presentation/widgets/ip_octet_input.dart';
 import 'package:mikro_manager_pro/features/dashboard/domain/dashboard_notifier.dart';
@@ -39,6 +40,43 @@ void main() {
       final deleted = await repo.deleteExpense(id);
       expect(deleted, isTrue);
       expect(await repo.getExpenses(1), isEmpty);
+    });
+
+    testWidgets(
+        'AppExitService.performCleanExit on Android keeps Drift DB open for app reopen',
+        (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) {
+                capturedRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.runAsync(() async {
+        await AppExitService.performCleanExit(capturedRef);
+
+        // Simulate user reopening the app on Android (same warm Dart VM):
+        // DB writes must still succeed without "connection was closed" StateError!
+        final repo = ExpensesRepository(db);
+        final id = await repo.addExpense(
+          connectionId: 1,
+          title: 'اختبار بعد إعادة الفتح',
+          category: 'أخرى',
+          amount: 500,
+        );
+        expect(id, greaterThan(0));
+      });
     });
 
     testWidgets('IpOctetInput syncs 4 octets and parses pasted IPv4 cleanly',

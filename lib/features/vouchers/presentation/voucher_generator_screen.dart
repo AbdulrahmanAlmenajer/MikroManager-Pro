@@ -92,6 +92,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
   int _codeLength = 6;
   int _passwordLength = 4;
   VoucherCodeType _codeType = VoucherCodeType.numeric;
+  bool _excludeConfusingChars = true;
   CredentialMode _credentialMode = CredentialMode.identical;
 
   // Template State & Selection
@@ -574,6 +575,7 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
             prefix: prefix,
             codeLength: _codeLength,
             codeType: _codeType,
+            excludeConfusingChars: _excludeConfusingChars,
             credentialMode: _credentialMode,
             passwordLength: _passwordLength,
             validity: _validityCtrl.text,
@@ -1244,6 +1246,26 @@ class _VoucherGeneratorScreenState extends ConsumerState<VoucherGeneratorScreen>
                   _elementsConfig['qrCode']?['visible'] = v;
                 });
               },
+            ),
+          ),
+          const Divider(height: 8),
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'استبعاد الأحرف والأرقام المتشابهة',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'تجنب (0, 1, O, I, L) لوضوح القراءة عند الطباعة والبيع',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11),
+              ),
+              value: _excludeConfusingChars,
+              activeColor: AppColors.addGreen,
+              onChanged: (v) => setState(() => _excludeConfusingChars = v),
             ),
           ),
           const Divider(height: 8),

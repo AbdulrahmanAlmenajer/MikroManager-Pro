@@ -17,8 +17,11 @@ enum CredentialMode {
 
 class VoucherGeneratorEngine {
   static const String _digits = '0123456789';
-  static const String _safeAlphanumeric = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  static const String _safeAlpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  static const String _safeDigits = '23456789';
+  static const String _fullAlphanumeric = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  static const String _safeAlphanumeric = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  static const String _fullAlpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  static const String _safeAlpha = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 
   /// Async wrapper that offloads large batches (500..10000+) to a background isolate.
   static Future<List<VoucherCardData>> generateBatchAsync({
@@ -28,6 +31,7 @@ class VoucherGeneratorEngine {
     String prefix = '',
     int codeLength = 8,
     VoucherCodeType codeType = VoucherCodeType.numeric,
+    bool excludeConfusingChars = false,
     CredentialMode credentialMode = CredentialMode.identical,
     bool? sameUserAndPass,
     int passwordLength = 4,
@@ -47,6 +51,7 @@ class VoucherGeneratorEngine {
         prefix: prefix,
         codeLength: codeLength,
         codeType: codeType,
+        excludeConfusingChars: excludeConfusingChars,
         credentialMode: credentialMode,
         sameUserAndPass: sameUserAndPass,
         passwordLength: passwordLength,
@@ -68,6 +73,7 @@ class VoucherGeneratorEngine {
             prefix: prefix,
             codeLength: codeLength,
             codeType: codeType,
+            excludeConfusingChars: excludeConfusingChars,
             credentialMode: credentialMode,
             sameUserAndPass: sameUserAndPass,
             passwordLength: passwordLength,
@@ -87,6 +93,7 @@ class VoucherGeneratorEngine {
         prefix: prefix,
         codeLength: codeLength,
         codeType: codeType,
+        excludeConfusingChars: excludeConfusingChars,
         credentialMode: credentialMode,
         sameUserAndPass: sameUserAndPass,
         passwordLength: passwordLength,
@@ -109,6 +116,7 @@ class VoucherGeneratorEngine {
     String prefix = '',
     int codeLength = 8,
     VoucherCodeType codeType = VoucherCodeType.numeric,
+    bool excludeConfusingChars = false,
     CredentialMode credentialMode = CredentialMode.identical,
     bool? sameUserAndPass, // For backward compatibility
     int passwordLength = 4,
@@ -137,11 +145,11 @@ class VoucherGeneratorEngine {
     String getCharPool(VoucherCodeType type) {
       switch (type) {
         case VoucherCodeType.numeric:
-          return _digits;
+          return excludeConfusingChars ? _safeDigits : _digits;
         case VoucherCodeType.alphanumeric:
-          return _safeAlphanumeric;
+          return excludeConfusingChars ? _safeAlphanumeric : _fullAlphanumeric;
         case VoucherCodeType.alphaUpper:
-          return _safeAlpha;
+          return excludeConfusingChars ? _safeAlpha : _fullAlpha;
       }
     }
 

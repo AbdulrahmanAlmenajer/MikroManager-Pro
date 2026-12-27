@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:drift/drift.dart' as drift;
@@ -609,20 +610,38 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
   Future<void> _handleCommit(BuildContext context) async {
     setState(() => _isCommitting = true);
     final messenger = ScaffoldMessenger.of(context);
-    final success =
-        await ref.read(vouchersControllerProvider.notifier).commitDraftBatch();
-    if (mounted) {
-      setState(() => _isCommitting = false);
-      if (success) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-                'تم اعتماد الكروت ورفعها إلى الراوتر بنجاح! يمكنك الآن الطباعة أو الحفظ.'),
-            backgroundColor: AppColors.success,
-            duration: Duration(seconds: 4),
-          ),
-        );
+    final navigator = Navigator.of(context);
+
+    // Show live elapsed-timer upload modal while committing to MikroTik
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _UploadProgressModal(),
+    );
+
+    bool success = false;
+    try {
+      success = await ref
+          .read(vouchersControllerProvider.notifier)
+          .commitDraftBatch();
+    } finally {
+      if (mounted && navigator.canPop()) {
+        navigator.pop();
       }
+      if (mounted) {
+        setState(() => _isCommitting = false);
+      }
+    }
+
+    if (mounted && success) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'تم اعتماد الكروت ورفعها إلى الراوتر بنجاح! يمكنك الآن الطباعة أو الحفظ.'),
+          backgroundColor: AppColors.success,
+          duration: Duration(seconds: 4),
+        ),
+      );
     }
   }
 
@@ -813,6 +832,195 @@ class _PrintPreviewScreenState extends ConsumerState<PrintPreviewScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Live Upload Progress Modal showing real elapsed time, uploaded/total count,
+/// current card code, MikroTik CPU reading, and a safe cancel action.
+class _UploadProgressModal extends ConsumerStatefulWidget {
+  const _UploadProgressModal();
+
+  @override
+  ConsumerState<_UploadProgressModal> createState() =>
+      _UploadProgressModalState();
+}
+
+class _UploadProgressModalState extends ConsumerState<_UploadProgressModal> {
+  final Stopwatch _stopwatch = Stopwatch();
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _stopwatch.start();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _stopwatch.stop();
+    super.dispose();
+  }
+
+  String _formatElapsed(Duration d) {
+    final mins = d.inMinutes.toString().padLeft(2, '0');
+    final secs = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ref.watch(vouchersControllerProvider);
+    final total = st.totalCount > 0 ? st.totalCount : st.currentVouchers.length;
+    final done = st.uploadedCount.clamp(0, total);
+    final pct = total > 0
+        ? ((st.uploadProgress * 100).round().clamp(done > 0 ? 1 : 0, 100))
+        : 0;
+    final currentCard = (done > 0 && done <= st.currentVouchers.length)
+        ? st.currentVouchers[done - 1].username
+        : (st.currentVouchers.isNotEmpty
+            ? st.currentVouchers.first.username
+            : '');
+
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.cloud_upload_rounded, color: AppColors.primary),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'جاري رفع الكروت للراوتر',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _formatElapsed(_stopwatch.elapsed),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'monospace',
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'تم إضافة $done / $total',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                Text(
+                  '$pct%',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: total > 0 ? st.uploadProgress.clamp(0.01, 1.0) : null,
+                minHeight: 10,
+                backgroundColor: Colors.grey.withValues(alpha: 0.2),
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(AppColors.addGreen),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'الوقت المستغرق: ${_formatElapsed(_stopwatch.elapsed)}',
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary),
+                ),
+                if (st.routerCpuLoad != null)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: (st.routerCpuLoad! > 70
+                              ? AppColors.danger
+                              : AppColors.addGreen)
+                          .withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'CPU: ${st.routerCpuLoad}%',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: st.routerCpuLoad! > 70
+                            ? AppColors.danger
+                            : AppColors.addGreen,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (currentCard.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'الكرت الحالي: $currentCard',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: st.isCancelled
+                ? null
+                : () => ref
+                    .read(vouchersControllerProvider.notifier)
+                    .cancelGeneration(),
+            icon: const Icon(Icons.stop_circle_outlined, size: 18),
+            label: Text(st.isCancelled ? 'جاري الإيقاف...' : 'إيقاف الرفع'),
+          ),
+        ],
       ),
     );
   }

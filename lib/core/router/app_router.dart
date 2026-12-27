@@ -30,6 +30,7 @@ import '../../features/settings/presentation/wireguard_helper_screen.dart';
 import '../../features/settings/presentation/profile_screen.dart';
 import '../../features/settings/presentation/help_guide_screen.dart';
 import '../../features/expenses/presentation/expenses_screen.dart';
+import '../../features/resellers/presentation/resellers_screen.dart';
 import '../../features/hotspot/presentation/hotspot_login_preview_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -195,6 +196,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/expenses',
         builder: (context, state) => const ExpensesScreen(),
+      ),
+      GoRoute(
+        path: '/resellers',
+        builder: (context, state) => const ResellersScreen(),
       ),
       GoRoute(
         path: '/profile',

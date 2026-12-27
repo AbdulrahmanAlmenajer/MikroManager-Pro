@@ -1004,10 +1004,10 @@ class DashboardScreen extends ConsumerWidget {
         onTap: () => context.push('/access-points'),
       ),
       _ServiceTileData(
-        title: 'الحسابات المالية',
-        icon: Icons.account_balance_wallet_rounded,
+        title: 'موزعين الكروت',
+        icon: Icons.storefront_rounded,
         color: const Color(0xFFB45309),
-        onTap: () => context.go('/reports'),
+        onTap: () => context.push('/resellers'),
       ),
       _ServiceTileData(
         title: 'الملف الشخصي',

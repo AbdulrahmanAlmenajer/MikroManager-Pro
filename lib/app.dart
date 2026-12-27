@@ -39,6 +39,7 @@ class _MikroManagerAppState extends ConsumerState<MikroManagerApp>
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final brandPreset = ref.watch(brandPresetProvider);
     final lockState = ref.watch(biometricLockControllerProvider);
 
     return MaterialApp.router(
@@ -52,8 +53,8 @@ class _MikroManagerAppState extends ConsumerState<MikroManagerApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.buildLightTheme(brandPreset),
+      darkTheme: AppTheme.buildDarkTheme(brandPreset),
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {

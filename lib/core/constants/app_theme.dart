@@ -1,20 +1,26 @@
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
+import 'theme_provider.dart';
 
 class AppTheme {
-  static ThemeData get lightTheme {
+  static ThemeData get lightTheme => buildLightTheme(AppBrandPreset.teal);
+  static ThemeData get darkTheme => buildDarkTheme(AppBrandPreset.teal);
+
+  static ThemeData buildLightTheme(AppBrandPreset preset) {
+    final primary = preset.primary;
+    final secondary = preset.secondary;
     return ThemeData(
       useMaterial3: true,
       fontFamily: 'Cairo',
       colorScheme: ColorScheme.fromSeed(
-        seedColor: AppColors.primary,
-        primary: AppColors.primary,
-        secondary: AppColors.emeraldLight,
+        seedColor: primary,
+        primary: primary,
+        secondary: secondary,
         surface: AppColors.surface,
       ),
       scaffoldBackgroundColor: AppColors.background,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.primary,
+      appBarTheme: AppBarTheme(
+        backgroundColor: primary,
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
@@ -29,7 +35,7 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
+          backgroundColor: primary,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -48,7 +54,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.cyanAccent, width: 2),
+          borderSide: BorderSide(color: primary, width: 2),
         ),
         filled: true,
         fillColor: Colors.white,
@@ -57,11 +63,11 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
-        indicatorColor: AppColors.cyanAccent.withOpacity(0.15),
+        indicatorColor: primary.withValues(alpha: 0.15),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const TextStyle(
-              color: AppColors.cyanAccent,
+            return TextStyle(
+              color: primary,
               fontWeight: FontWeight.w600,
               fontSize: 12,
               fontFamily: 'Cairo',
@@ -75,19 +81,19 @@ class AppTheme {
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const IconThemeData(color: AppColors.cyanAccent);
+            return IconThemeData(color: primary);
           }
           return const IconThemeData(color: AppColors.textSecondary);
         }),
       ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: AppColors.cyanAccent,
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: primary,
         foregroundColor: Colors.white,
       ),
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
-        selectedColor: AppColors.primary,
-        secondarySelectedColor: AppColors.primary,
+        selectedColor: primary,
+        secondarySelectedColor: primary,
         checkmarkColor: Colors.white,
         labelStyle: const TextStyle(
           color: AppColors.textPrimary,
@@ -110,15 +116,16 @@ class AppTheme {
     );
   }
 
-  static ThemeData get darkTheme {
+  static ThemeData buildDarkTheme(AppBrandPreset preset) {
+    final primary = preset.secondary;
     return ThemeData(
       useMaterial3: true,
       fontFamily: 'Cairo',
       brightness: Brightness.dark,
-      colorScheme: const ColorScheme.dark(
-        primary: AppColors.cyanAccent,
-        secondary: Color(0xFF38BDF8),
-        surface: Color(0xFF0F172A),
+      colorScheme: ColorScheme.dark(
+        primary: primary,
+        secondary: preset.primary,
+        surface: const Color(0xFF0F172A),
       ),
       scaffoldBackgroundColor: const Color(0xFF000000), // Pure OLED Black
       appBarTheme: const AppBarTheme(
@@ -137,7 +144,7 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.cyanAccent,
+          backgroundColor: preset.primary,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -156,7 +163,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.cyanAccent, width: 2),
+          borderSide: BorderSide(color: primary, width: 2),
         ),
         filled: true,
         fillColor: const Color(0xFF0F172A),

@@ -66,3 +66,4 @@ rust/**/target/
 # Internal planning & audit docs (kept local only)
 *_PLAN.md
 PROJECT_AUDIT_AND_RECOMMENDATIONS.md
+image for optm/

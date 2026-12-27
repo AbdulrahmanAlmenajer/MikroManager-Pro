@@ -21,6 +21,7 @@ class DashboardScreen extends ConsumerWidget {
     final routerState = ref.watch(routersControllerProvider);
     final session = ref.watch(sessionControllerProvider).session;
     final kpiAsync = ref.watch(dashboardKpiProvider);
+    final brandPreset = ref.watch(brandPresetProvider);
     final activeRouter = routerState.activeRouter;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -34,9 +35,10 @@ class DashboardScreen extends ConsumerWidget {
       },
       child: Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: _buildCleanTopBar(context, ref, dashState, session, isDark),
+        appBar: _buildCleanTopBar(
+            context, ref, dashState, session, brandPreset, isDark),
         body: RefreshIndicator(
-          color: AppColors.primary,
+          color: brandPreset.primary,
           onRefresh: () async {
             await ref
                 .read(dashboardControllerProvider.notifier)
@@ -52,9 +54,15 @@ class DashboardScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. Teal -> Royal Blue Gradient Router Hero Card (MKCards style)
+                    // 1. Dynamic Gradient Router Hero Card
                     _buildRouterHeroCard(
-                        context, ref, dashState, activeRouter, session),
+                      context,
+                      ref,
+                      dashState,
+                      activeRouter,
+                      session,
+                      brandPreset,
+                    ),
                     const SizedBox(height: 12),
 
                     if (dashState.errorMessage != null) ...[
@@ -156,6 +164,7 @@ class DashboardScreen extends ConsumerWidget {
     WidgetRef ref,
     DashboardState dashState,
     RouterSession? session,
+    AppBrandPreset brandPreset,
     bool isDark,
   ) {
     final bg = isDark ? const Color(0xFF0F172A) : Colors.white;
@@ -167,12 +176,12 @@ class DashboardScreen extends ConsumerWidget {
       foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
       elevation: 0.6,
       surfaceTintColor: Colors.transparent,
-      titleSpacing: 10,
+      titleSpacing: 8,
       title: Row(
         children: [
           // Connection Status Pill
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               color: (connected ? AppColors.addGreen : AppColors.danger)
                   .withValues(alpha: 0.13),
@@ -197,7 +206,7 @@ class DashboardScreen extends ConsumerWidget {
                 Text(
                   connected ? 'متصل' : 'غير متصل',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.bold,
                     color: connected ? AppColors.addGreen : AppColors.danger,
                   ),
@@ -205,7 +214,7 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Flexible(
             flex: 2,
             child: Text(
@@ -213,13 +222,13 @@ class DashboardScreen extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
                 color: isDark ? Colors.white : const Color(0xFF0F172A),
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Expanded(
             flex: 3,
             child: Text(
@@ -229,8 +238,8 @@ class DashboardScreen extends ConsumerWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontWeight: FontWeight.w800,
-                fontSize: 14.5,
-                color: isDark ? AppColors.emeraldLight : const Color(0xFF0E6E74),
+                fontSize: 14,
+                color: isDark ? brandPreset.secondary : brandPreset.primary,
               ),
             ),
           ),
@@ -239,8 +248,20 @@ class DashboardScreen extends ConsumerWidget {
       actions: [
         IconButton(
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.all(6),
-          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+          padding: const EdgeInsets.all(4),
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          icon: Icon(
+            Icons.palette_outlined,
+            size: 19,
+            color: isDark ? brandPreset.secondary : brandPreset.primary,
+          ),
+          tooltip: 'تغيير ألوان التطبيق',
+          onPressed: () => _showBrandThemeSheet(context, ref, brandPreset),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(4),
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           icon: Icon(
             isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
             size: 19,
@@ -256,8 +277,8 @@ class DashboardScreen extends ConsumerWidget {
         ),
         IconButton(
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.all(6),
-          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+          padding: const EdgeInsets.all(4),
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           icon: const Icon(Icons.logout_rounded,
               size: 19, color: AppColors.danger),
           tooltip: 'تبديل الراوتر / تسجيل الخروج',
@@ -267,15 +288,173 @@ class DashboardScreen extends ConsumerWidget {
         ),
         IconButton(
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.all(6),
-          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+          padding: const EdgeInsets.all(4),
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           icon: const Icon(Icons.power_settings_new_rounded,
               size: 19, color: AppColors.danger),
           tooltip: 'خروج آمن من التطبيق',
           onPressed: () => AppExitService.confirmAndExit(context, ref),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 2),
       ],
+    );
+  }
+
+  void _showBrandThemeSheet(
+    BuildContext context,
+    WidgetRef ref,
+    AppBrandPreset currentPreset,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return Consumer(
+          builder: (ctx, sheetRef, _) {
+            final selected = sheetRef.watch(brandPresetProvider);
+            final themeMode = sheetRef.watch(themeModeProvider);
+            final darkActive = themeMode == ThemeMode.dark;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.palette_rounded, color: selected.primary),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'تخصيص ألوان ومظهر التطبيق',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        SegmentedButton<bool>(
+                          style: ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                            padding: WidgetStateProperty.all(
+                              const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                          ),
+                          segments: const [
+                            ButtonSegment<bool>(
+                              value: false,
+                              icon: Icon(Icons.light_mode_rounded, size: 16),
+                              label: Text('فاتح', style: TextStyle(fontSize: 11)),
+                            ),
+                            ButtonSegment<bool>(
+                              value: true,
+                              icon: Icon(Icons.dark_mode_rounded, size: 16),
+                              label: Text('داكن', style: TextStyle(fontSize: 11)),
+                            ),
+                          ],
+                          selected: {darkActive},
+                          onSelectionChanged: (val) {
+                            sheetRef
+                                .read(themeModeProvider.notifier)
+                                .setThemeMode(
+                                  val.first ? ThemeMode.dark : ThemeMode.light,
+                                );
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: AppBrandPreset.values.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 1.55,
+                      ),
+                      itemBuilder: (_, idx) {
+                        final preset = AppBrandPreset.values[idx];
+                        final isSelected = preset == selected;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            sheetRef
+                                .read(brandPresetProvider.notifier)
+                                .setPreset(preset);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: preset.gradientColors,
+                                begin: Alignment.topRight,
+                                end: Alignment.bottomLeft,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? Colors.amberAccent
+                                    : Colors.transparent,
+                                width: isSelected ? 2.5 : 1,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: preset.primary.withValues(alpha: 0.25),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            padding: const EdgeInsets.all(8),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (isSelected)
+                                  const Icon(Icons.check_circle_rounded,
+                                      color: Colors.white, size: 18)
+                                else
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.3),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  preset.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -285,6 +464,7 @@ class DashboardScreen extends ConsumerWidget {
     DashboardState dashState,
     RoutersTableData? activeRouter,
     RouterSession? session,
+    AppBrandPreset brandPreset,
   ) {
     final hostIp = session?.host ?? activeRouter?.ipAddress ?? '192.168.88.1';
     final isCloud = hostIp.contains('.sn.mynetname.net');
@@ -304,15 +484,15 @@ class DashboardScreen extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0F766E), Color(0xFF155E75), Color(0xFF1D64D8)],
+        gradient: LinearGradient(
+          colors: brandPreset.gradientColors,
           begin: Alignment.centerRight,
           end: Alignment.centerLeft,
         ),
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF1D64D8).withValues(alpha: 0.24),
+            color: brandPreset.primary.withValues(alpha: 0.28),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),

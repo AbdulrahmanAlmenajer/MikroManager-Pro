@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../constants/app_colors.dart';
+import '../constants/theme_provider.dart';
 import '../session/router_session.dart';
 import '../session/session_controller.dart';
 import 'route_guard.dart';
@@ -194,9 +195,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class MainShellNavigation extends ConsumerWidget {
+class MainShellNavigation extends ConsumerStatefulWidget {
   final Widget child;
   const MainShellNavigation({super.key, required this.child});
+
+  @override
+  ConsumerState<MainShellNavigation> createState() =>
+      _MainShellNavigationState();
+}
+
+class _MainShellNavigationState extends ConsumerState<MainShellNavigation> {
+  bool _quickMenuOpen = false;
 
   int _calculateSelectedIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.toString();
@@ -207,15 +216,186 @@ class MainShellNavigation extends ConsumerWidget {
     return 0;
   }
 
+  void _closeQuickMenu() {
+    if (_quickMenuOpen) {
+      setState(() => _quickMenuOpen = false);
+    }
+  }
+
+  void _showDenied(BuildContext context, RouterActionPermission perm) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(RouterSession.deniedMessageFor(perm)),
+        backgroundColor: AppColors.danger,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final selectedIndex = _calculateSelectedIndex(context);
     final session = ref.watch(sessionControllerProvider).session;
+    final brandPreset = ref.watch(brandPresetProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? brandPreset.secondary : brandPreset.primary;
 
     return Scaffold(
       extendBody: true,
-      body: child,
+      body: Stack(
+        children: [
+          widget.child,
+          if (_quickMenuOpen) ...[
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeQuickMenu,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.28),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 92,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Material(
+                    elevation: 14,
+                    borderRadius: BorderRadius.circular(22),
+                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Primary full-width action: إضافة كروت
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: brandPreset.primary,
+                                foregroundColor: Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: () {
+                                _closeQuickMenu();
+                                if (session != null &&
+                                    !session.canAddVouchers) {
+                                  _showDenied(
+                                      context, RouterActionPermission.addCards);
+                                  return;
+                                }
+                                context.push(
+                                    '/vouchers/generate?isUserManager=true');
+                              },
+                              icon: const Icon(Icons.add_card_rounded, size: 20),
+                              label: const Text(
+                                'إضافة كروت جديدة',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          // 2x2 quick shortcuts matching operator workflow
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _quickShortcutTile(
+                                  context: context,
+                                  icon: Icons.credit_card_rounded,
+                                  label: 'إدارة الكروت',
+                                  color: brandPreset.primary,
+                                  isDark: isDark,
+                                  onTap: () {
+                                    _closeQuickMenu();
+                                    context.push('/userman');
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _quickShortcutTile(
+                                  context: context,
+                                  icon: Icons.inventory_2_rounded,
+                                  label: 'إدارة الباقات',
+                                  color: const Color(0xFF0D9488),
+                                  isDark: isDark,
+                                  onTap: () {
+                                    _closeQuickMenu();
+                                    context.push('/userman?tab=1');
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _quickShortcutTile(
+                                  context: context,
+                                  icon: Icons.palette_rounded,
+                                  label: 'تصاميم الكروت',
+                                  color: const Color(0xFF059669),
+                                  isDark: isDark,
+                                  onTap: () {
+                                    _closeQuickMenu();
+                                    if (session != null &&
+                                        !session.canPrintVouchers) {
+                                      _showDenied(context,
+                                          RouterActionPermission.printCards);
+                                      return;
+                                    }
+                                    context.push(
+                                        '/vouchers/generate?isUserManager=true');
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _quickShortcutTile(
+                                  context: context,
+                                  icon: Icons.picture_as_pdf_rounded,
+                                  label: 'تقارير الدفعات',
+                                  color: const Color(0xFFD97706),
+                                  isDark: isDark,
+                                  onTap: () {
+                                    _closeQuickMenu();
+                                    context.push('/pdf-archive');
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
@@ -254,6 +434,7 @@ class MainShellNavigation extends ConsumerWidget {
                       'الرئيسية',
                       '/dashboard',
                       selectedIndex == 0,
+                      primaryAccent,
                     ),
                     _buildNavItem(
                       context,
@@ -263,35 +444,31 @@ class MainShellNavigation extends ConsumerWidget {
                       'التقارير',
                       '/reports',
                       selectedIndex == 1,
+                      primaryAccent,
                     ),
-                    // Centered circular (+) add cards button
+                    // Centered circular (+) quick action menu toggle
                     Material(
-                      color: const Color(0xFF0E6E74),
+                      color: _quickMenuOpen
+                          ? (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFF1E293B))
+                          : brandPreset.primary,
                       shape: const CircleBorder(),
-                      elevation: 4,
+                      elevation: 5,
                       child: InkWell(
                         customBorder: const CircleBorder(),
                         onTap: () {
-                          if (session != null && !session.canAddVouchers) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  RouterSession.deniedMessageFor(
-                                      RouterActionPermission.addCards),
-                                ),
-                                backgroundColor: AppColors.danger,
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                            return;
-                          }
-                          context.push('/vouchers/generate?isUserManager=true');
+                          setState(() => _quickMenuOpen = !_quickMenuOpen);
                         },
-                        child: const SizedBox(
+                        child: SizedBox(
                           width: 52,
                           height: 52,
-                          child: Icon(Icons.add_rounded,
-                              color: Colors.white, size: 30),
+                          child: AnimatedRotation(
+                            turns: _quickMenuOpen ? 0.125 : 0,
+                            duration: const Duration(milliseconds: 200),
+                            child: const Icon(Icons.add_rounded,
+                                color: Colors.white, size: 30),
+                          ),
                         ),
                       ),
                     ),
@@ -303,6 +480,7 @@ class MainShellNavigation extends ConsumerWidget {
                       'الإعدادات',
                       '/settings',
                       selectedIndex == 2,
+                      primaryAccent,
                     ),
                     _buildNavItem(
                       context,
@@ -312,12 +490,64 @@ class MainShellNavigation extends ConsumerWidget {
                       'الراوترات',
                       '/routers',
                       selectedIndex == 3,
+                      primaryAccent,
                     ),
                   ],
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickShortcutTile({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(13),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: isDark
+              ? const Color(0xFF0F172A)
+              : color.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: color.withValues(alpha: isDark ? 0.35 : 0.20),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 17, color: color),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -331,16 +561,18 @@ class MainShellNavigation extends ConsumerWidget {
     String label,
     String route,
     bool isSelected,
+    Color activeColor,
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor =
-        isDark ? AppColors.emeraldLight : const Color(0xFF0E6E74);
     final color = isSelected
         ? activeColor
         : (isDark ? Colors.white60 : AppColors.textSecondary);
 
     return InkWell(
-      onTap: () => context.go(route),
+      onTap: () {
+        _closeQuickMenu();
+        context.go(route);
+      },
       borderRadius: BorderRadius.circular(18),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),

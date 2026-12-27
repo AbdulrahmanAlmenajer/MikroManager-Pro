@@ -18,6 +18,28 @@ import '../domain/userman_notifier.dart';
 class ExpiredCleanupWizardScreen extends ConsumerStatefulWidget {
   const ExpiredCleanupWizardScreen({super.key});
 
+  /// Identifies User Manager cards that are finished / disabled / expired.
+  static bool isExpiredUserMap(Map<String, dynamic> u) {
+    final disabled = u['disabled']?.toString().toLowerCase();
+    if (disabled == 'true' || disabled == 'yes') return true;
+
+    final actualProfile = u['actual-profile']?.toString().trim() ?? '';
+    final uptimeUsed = u['uptime-used']?.toString().trim() ?? '';
+    final dlUsed = int.tryParse(u['download-used']?.toString() ?? '0') ?? 0;
+    final ulUsed = int.tryParse(u['upload-used']?.toString() ?? '0') ?? 0;
+    final hasUsage = (uptimeUsed.isNotEmpty && uptimeUsed != '0s') ||
+        (dlUsed + ulUsed > 0);
+
+    // In RouterOS User Manager v6, once a voucher expires its actual-profile
+    // clears to empty while uptime-used / bytes remain > 0.
+    if (hasUsage && actualProfile.isEmpty) return true;
+
+    final endTime = u['end-time']?.toString().toLowerCase() ?? '';
+    if (endTime == 'expired') return true;
+
+    return false;
+  }
+
   @override
   ConsumerState<ExpiredCleanupWizardScreen> createState() =>
       _ExpiredCleanupWizardScreenState();
@@ -41,28 +63,6 @@ class _ExpiredCleanupWizardScreenState
     });
   }
 
-  /// Identifies User Manager cards that are finished / disabled / expired.
-  static bool isExpiredUserMap(Map<String, dynamic> u) {
-    final disabled = u['disabled']?.toString().toLowerCase();
-    if (disabled == 'true' || disabled == 'yes') return true;
-
-    final actualProfile = u['actual-profile']?.toString().trim() ?? '';
-    final uptimeUsed = u['uptime-used']?.toString().trim() ?? '';
-    final dlUsed = int.tryParse(u['download-used']?.toString() ?? '0') ?? 0;
-    final ulUsed = int.tryParse(u['upload-used']?.toString() ?? '0') ?? 0;
-    final hasUsage = (uptimeUsed.isNotEmpty && uptimeUsed != '0s') ||
-        (dlUsed + ulUsed > 0);
-
-    // In RouterOS User Manager v6, once a voucher expires its actual-profile
-    // clears to empty while uptime-used / bytes remain > 0.
-    if (hasUsage && actualProfile.isEmpty) return true;
-
-    final endTime = u['end-time']?.toString().toLowerCase() ?? '';
-    if (endTime == 'expired') return true;
-
-    return false;
-  }
-
   Future<void> _scanExpiredUsers() async {
     setState(() {
       _isScanning = true;
@@ -80,7 +80,8 @@ class _ExpiredCleanupWizardScreenState
         return;
       }
       final allUsers = await adapter.getUserManagerUsers();
-      final expired = allUsers.where(isExpiredUserMap).toList();
+      final expired =
+          allUsers.where(ExpiredCleanupWizardScreen.isExpiredUserMap).toList();
       if (mounted) {
         setState(() {
           _expiredUsers = expired;

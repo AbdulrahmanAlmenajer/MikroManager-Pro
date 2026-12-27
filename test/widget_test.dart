@@ -34,8 +34,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MikroManager Pro'), findsOneWidget);
-    expect(find.text('تسجيل الدخول إلى راوتر الميكروتك'), findsOneWidget);
-    expect(find.text('تسجيل الدخول والاتصال بالراوتر'), findsOneWidget);
+    expect(find.text('بيانات الدخول'), findsOneWidget);
+    expect(find.text('تسجيل الدخول'), findsOneWidget);
 
     // Unmount and flush any pending stream cancel timers
     await tester.pumpWidget(const SizedBox());
@@ -67,15 +67,15 @@ void main() {
     await tester.pumpAndSettle();
 
     // Must be redirected back to /login
-    expect(find.text('تسجيل الدخول إلى راوتر الميكروتك'), findsOneWidget);
+    expect(find.text('بيانات الدخول'), findsOneWidget);
 
     router.go('/hotspot');
     await tester.pumpAndSettle();
-    expect(find.text('تسجيل الدخول إلى راوتر الميكروتك'), findsOneWidget);
+    expect(find.text('بيانات الدخول'), findsOneWidget);
 
     router.go('/vouchers');
     await tester.pumpAndSettle();
-    expect(find.text('تسجيل الدخول إلى راوتر الميكروتك'), findsOneWidget);
+    expect(find.text('بيانات الدخول'), findsOneWidget);
 
     // Clean up
     await tester.pumpWidget(const SizedBox());

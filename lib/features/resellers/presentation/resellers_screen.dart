@@ -8,7 +8,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/session/session_controller.dart';
 import '../data/resellers_repository.dart';
 
-final _resellersStreamProvider =
+final resellersStreamProvider =
     StreamProvider.family<List<ResellersTableData>, int>((ref, connId) {
   return ref.watch(resellersRepositoryProvider).watchResellers(connId);
 });
@@ -53,7 +53,7 @@ class _ResellersScreenState extends ConsumerState<ResellersScreen> {
     final session = ref.watch(sessionControllerProvider).session;
     final connectionId = session?.connectionId ?? 1;
     final brandPreset = ref.watch(brandPresetProvider);
-    final resellersAsync = ref.watch(_resellersStreamProvider(connectionId));
+    final resellersAsync = ref.watch(resellersStreamProvider(connectionId));
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(

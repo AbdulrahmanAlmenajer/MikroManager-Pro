@@ -8,7 +8,7 @@ class UserManagerV7Adapter {
 
   UserManagerV7Adapter(this.client);
 
-  static const _kUmQueryTimeout = Duration(seconds: 60);
+  static const _kUmQueryTimeout = Duration(seconds: 180);
   static const _kFastTimeout = Duration(seconds: 10);
 
   /// Verify if User Manager v7 is enabled and configured to use profiles
@@ -130,19 +130,56 @@ class UserManagerV7Adapter {
     return res.data;
   }
 
-  /// Fetch active or all sessions with lean proplist to minimize MikroTik CPU & bandwidth
+  /// Fetch active or all sessions with adaptive lean proplist for small, large,
+  /// and massive enterprise networks (no arbitrary hard session cap).
   Future<List<Map<String, dynamic>>> getSessions(
       {bool activeOnly = false}) async {
+    const standardProplist =
+        '.id,user,started,ended,active,uptime,download,upload,calling-station-id,user-address,nas-port-id';
+    const ultraLeanProplist =
+        'user,started,ended,uptime,download,upload';
+
+    int totalSessions = 0;
+    if (!activeOnly) {
+      try {
+        final countRes = await client.executeSentence(
+          ['/user-manager/session/print', '=count-only='],
+          commandTimeout: _kFastTimeout,
+        );
+        if (countRes.isSuccess && countRes.data.isNotEmpty) {
+          totalSessions = int.tryParse(countRes.data.first['ret'] ?? '') ?? 0;
+        }
+      } catch (_) {}
+    }
+
+    final effectiveProplist =
+        (!activeOnly && totalSessions > 15000)
+            ? ultraLeanProplist
+            : standardProplist;
+
     final cmd = ['/user-manager/session/print'];
     if (activeOnly) {
       cmd.add('?active=true');
     }
-    const proplist =
-        '.id,user,started,ended,active,uptime,download,upload,calling-station-id,user-address';
-    final res = await client.executeSentence(
-      withProplist(cmd, proplist),
-      commandTimeout: const Duration(seconds: 120),
+
+    final timeout = activeOnly
+        ? const Duration(seconds: 30)
+        : (totalSessions > 100000
+            ? const Duration(seconds: 300)
+            : (totalSessions > 30000
+                ? const Duration(seconds: 180)
+                : const Duration(seconds: 120)));
+
+    var res = await client.executeSentence(
+      withProplist(cmd, effectiveProplist),
+      commandTimeout: timeout,
     );
+    if (!res.isSuccess && effectiveProplist == standardProplist) {
+      res = await client.executeSentence(
+        withProplist(cmd, ultraLeanProplist),
+        commandTimeout: timeout,
+      );
+    }
     if (!res.isSuccess) {
       throw RouterOsProtocolException(
         'تعذّر جلب جلسات User Manager v7: ${res.errorMessage ?? ""}',

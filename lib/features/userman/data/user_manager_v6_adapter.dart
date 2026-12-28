@@ -8,7 +8,7 @@ class UserManagerV6Adapter {
 
   UserManagerV6Adapter(this.client);
 
-  static const _kUmQueryTimeout = Duration(seconds: 60);
+  static const _kUmQueryTimeout = Duration(seconds: 180);
   static const _kFastTimeout = Duration(seconds: 10);
 
   /// Verify if the user-manager package is installed and enabled
@@ -189,7 +189,8 @@ class UserManagerV6Adapter {
 
     int totalSessions = 0;
 
-    // Check count-only first (<50ms, ~0% CPU) to pick the fastest proplist & timeout.
+    // Check count-only first (<50ms, ~0% CPU) to pick the fastest proplist &
+    // adaptive timeout for small, large, and massive enterprise networks.
     if (!activeOnly) {
       try {
         final countRes = await client.executeSentence(
@@ -199,14 +200,7 @@ class UserManagerV6Adapter {
         if (countRes.isSuccess && countRes.data.isNotEmpty) {
           final rawRet = countRes.data.first['ret'] ?? '';
           totalSessions = int.tryParse(rawRet) ?? 0;
-          if (totalSessions > 150000) {
-            throw RouterOsProtocolException(
-              'سجل الجلسات ضخم جداً ($totalSessions جلسة) وتم تخطي السحب الكامل لحماية معالج الميكروتك — يُنصح بتنظيف الجلسات القديمة',
-            );
-          }
         }
-      } on RouterOsProtocolException {
-        rethrow;
       } catch (_) {
         // Ignore if count-only isn't supported on older v6 builds
       }
@@ -224,9 +218,11 @@ class UserManagerV6Adapter {
 
     final timeout = activeOnly
         ? const Duration(seconds: 30)
-        : (totalSessions > 30000
-            ? const Duration(seconds: 150)
-            : const Duration(seconds: 90));
+        : (totalSessions > 100000
+            ? const Duration(seconds: 300)
+            : (totalSessions > 30000
+                ? const Duration(seconds: 180)
+                : const Duration(seconds: 90)));
 
     var res = await client.executeSentence(
       withProplist(cmd, effectiveProplist),

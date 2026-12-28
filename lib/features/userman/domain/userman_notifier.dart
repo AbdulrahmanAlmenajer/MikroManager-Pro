@@ -221,6 +221,29 @@ class UsermanNotifier extends StateNotifier<UsermanState> {
             partialWarning == null ? msg : '$partialWarning • $msg';
       }
 
+      // Supplement with /ip/hotspot/active/print (<0.1s) when UM active sessions
+      // returned empty/timed out on large v6 routers so live connected users &
+      // their Hotspot/VLAN server names always appear in the Sessions tab.
+      if (sessions.isEmpty) {
+        try {
+          final hsActive = await adapter.getHotspotActive();
+          if (hsActive.isNotEmpty) {
+            sessions = hsActive
+                .map((h) => <String, dynamic>{
+                      '.id': h['.id'] ?? '',
+                      'user': h['user'] ?? '',
+                      'user-ip': h['address'] ?? '',
+                      'calling-station-id': h['mac-address'] ?? '',
+                      'server': h['server'] ?? '',
+                      'nas-port-id': h['server'] ?? '',
+                      'uptime': h['uptime'] ?? '',
+                      'active': 'true',
+                    })
+                .toList();
+          }
+        } catch (_) {}
+      }
+
       // Map active sessions
       final Set<String> activeUsernames = {};
       for (final s in sessions) {

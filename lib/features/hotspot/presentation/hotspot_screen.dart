@@ -332,8 +332,10 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                     ],
                   ),
                   const Divider(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
                     children: [
                       _buildMiniInfo(Icons.timer_outlined, 'المستخدم', uptime),
                       if (timeLeft != null && timeLeft.isNotEmpty)

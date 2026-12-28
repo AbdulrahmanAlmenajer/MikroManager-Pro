@@ -89,6 +89,28 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
           ],
         ),
         actions: [
+          if (_tabController.index == 0)
+            IconButton(
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              tooltip: 'إضافة مشترك جديد',
+              onPressed: () {
+                final session = ref.read(sessionControllerProvider).session;
+                if (session != null && !session.canAddVouchers) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        RouterSession.deniedMessageFor(
+                            RouterActionPermission.addCards),
+                      ),
+                      backgroundColor: AppColors.danger,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                  return;
+                }
+                _showAddUserDialog(context, state.profiles);
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.print_outlined),
             tooltip: 'توليد وطباعة كروت User Manager',
@@ -123,32 +145,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
           ),
         ],
       ),
-      floatingActionButton: _tabController.index == 0
-          ? FloatingActionButton.extended(
-              onPressed: () {
-                final session = ref.read(sessionControllerProvider).session;
-                if (session != null && !session.canAddVouchers) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        RouterSession.deniedMessageFor(
-                            RouterActionPermission.addCards),
-                      ),
-                      backgroundColor: AppColors.danger,
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                  return;
-                }
-                _showAddUserDialog(context, state.profiles);
-              },
-              backgroundColor: AppColors.cyanAccent,
-              icon: const Icon(Icons.person_add, color: Colors.white),
-              label: const Text('إضافة مشترك',
-                  style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold)),
-            )
-          : null,
       body: state.isLoading
           ? const ShimmerCardList(itemCount: 6, itemHeight: 78)
           : state.errorMessage != null &&

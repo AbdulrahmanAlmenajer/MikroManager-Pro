@@ -148,6 +148,7 @@ class DemoRouterOsAdapter implements RouterOsAdapter {
     {
       '.id': '*HA1',
       'user': '77100201',
+      'server': 'vlan10-north',
       'address': '192.168.88.21',
       'mac-address': 'A4:83:E7:44:12:01',
       'uptime': '1h12m05s',
@@ -158,6 +159,7 @@ class DemoRouterOsAdapter implements RouterOsAdapter {
     {
       '.id': '*HA2',
       'user': '77100202',
+      'server': 'vlan20-lobby',
       'address': '192.168.88.34',
       'mac-address': 'B8:27:EB:91:33:02',
       'uptime': '42m18s',
@@ -168,6 +170,7 @@ class DemoRouterOsAdapter implements RouterOsAdapter {
     {
       '.id': '*HA3',
       'user': '550101',
+      'server': 'vlan10-north',
       'address': '192.168.88.45',
       'mac-address': 'C0:25:E9:77:55:03',
       'uptime': '3h05m40s',
@@ -178,6 +181,7 @@ class DemoRouterOsAdapter implements RouterOsAdapter {
     {
       '.id': '*HA4',
       'user': '550102',
+      'server': 'vlan20-lobby',
       'address': '192.168.89.18',
       'mac-address': 'D4:6E:0E:19:88:04',
       'uptime': '54m12s',

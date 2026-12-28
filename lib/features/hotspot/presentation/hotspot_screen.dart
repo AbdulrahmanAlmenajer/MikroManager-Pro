@@ -201,7 +201,7 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
       onRefresh: () =>
           ref.read(hotspotControllerProvider.notifier).refreshAll(),
       child: ListView.builder(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 88),
         itemCount: filtered.length,
         itemBuilder: (context, index) {
           final item = filtered[index];

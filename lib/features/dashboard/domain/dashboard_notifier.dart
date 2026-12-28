@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/database_provider.dart';
+import '../../../core/session/session_controller.dart';
 import '../../routers/domain/active_router_provider.dart';
 import '../../routers/domain/routers_notifier.dart';
 import '../data/dashboard_repository.dart';
@@ -35,9 +36,10 @@ class DashboardKpiData {
 final dashboardKpiProvider =
     FutureProvider.autoDispose<DashboardKpiData>((ref) async {
   final db = ref.watch(databaseProvider);
+  final session = ref.watch(sessionControllerProvider).session;
   final routerState = ref.watch(routersControllerProvider);
   final activeRouter = routerState.activeRouter;
-  final connId = activeRouter?.id ?? 1;
+  final connId = session?.connectionId ?? activeRouter?.id ?? 1;
 
   try {
     final now = DateTime.now();

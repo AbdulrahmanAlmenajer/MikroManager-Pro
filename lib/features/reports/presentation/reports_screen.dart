@@ -56,6 +56,56 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     final auditLogsAsync = ref.watch(auditLogsProvider);
     final progressState = ref.watch(reportsProgressProvider);
     final reportWarnings = ref.watch(reportsWarningsProvider);
+    final syncMetaTop = ref.watch(reportsSyncMetaProvider);
+
+    // Live notification when sessions/cards could not be fetched completely from MikroTik
+    ref.listen<List<String>>(reportsWarningsProvider, (prev, next) {
+      if (next.isNotEmpty && (prev == null || prev.length != next.length)) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'تنبيه: لم يتم جلب جميع بيانات الجلسات والكروت من الراوتر كاملة (${next.first})',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              backgroundColor: AppColors.warning,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 5),
+              action: SnackBarAction(
+                label: 'إعادة الجلب',
+                textColor: Colors.white,
+                onPressed: () => ref.invalidate(honestReportProvider),
+              ),
+            ),
+          );
+      }
+    });
+
+    ref.listen<ReportsSyncMeta?>(reportsSyncMetaProvider, (prev, next) {
+      if (next != null &&
+          next.sessionsFallback &&
+          prev?.sessionsFallback != true) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: const Text(
+                'تنبيه: لم يتم جلب جميع الجلسات التاريخية من الراوتر كاملة لحماية المعالج — عُرضت الجلسات النشطة المتاحة.',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              backgroundColor: AppColors.warning,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 5),
+              action: SnackBarAction(
+                label: 'تحديث',
+                textColor: Colors.white,
+                onPressed: () => ref.invalidate(honestReportProvider),
+              ),
+            ),
+          );
+      }
+    });
 
     return PopScope(
       canPop: true,
@@ -155,21 +205,42 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           children: [
             Column(
               children: [
-                if (reportWarnings.isNotEmpty)
+                if (reportWarnings.isNotEmpty ||
+                    syncMetaTop?.sessionsFallback == true)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     decoration: BoxDecoration(
-                      color: AppColors.warning.withValues(alpha: 0.12),
+                      color: AppColors.warning.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                          color: AppColors.warning.withValues(alpha: 0.45)),
+                          color: AppColors.warning.withValues(alpha: 0.55)),
                     ),
-                    child: Text(
-                      'التقرير جزئي: ${reportWarnings.join(' ')}',
-                      style: const TextStyle(fontSize: 11),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            color: AppColors.warning, size: 19),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            reportWarnings.isNotEmpty
+                                ? 'لم يتم جلب جميع البيانات والكروت من الراوتر كاملة: ${reportWarnings.join(' • ')}'
+                                : 'لم يتم جلب جميع الجلسات التاريخية كاملة من الراوتر (وضع حماية المعالج).',
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact),
+                          onPressed: () => ref.invalidate(honestReportProvider),
+                          child: const Text('إعادة الجلب',
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
                     ),
                   ),
                 Expanded(
@@ -1034,12 +1105,25 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
       (ReportPeriodFilter.thisMonth, 'هذا الشهر'),
       (ReportPeriodFilter.lastMonth, 'الشهر الماضي'),
       (ReportPeriodFilter.thisYear, 'هذه السنة'),
-      (ReportPeriodFilter.customRange, 'من تاريخ إلى تاريخ'),
+      (
+        ReportPeriodFilter.customDay,
+        selectedPeriod == ReportPeriodFilter.customDay && customStart != null
+            ? 'يوم: ${DateFormat('yyyy/MM/dd').format(customStart)}'
+            : 'تحديد يوم مخصص'
+      ),
+      (
+        ReportPeriodFilter.customRange,
+        selectedPeriod == ReportPeriodFilter.customRange &&
+                customStart != null &&
+                customEnd != null
+            ? '${DateFormat('MM/dd').format(customStart)} - ${DateFormat('MM/dd').format(customEnd)}'
+            : 'من تاريخ إلى تاريخ'
+      ),
       (ReportPeriodFilter.all, 'الكل'),
     ];
     final currentPeriod = periodItems.any((e) => e.$1 == selectedPeriod)
         ? selectedPeriod
-        : ReportPeriodFilter.customRange;
+        : ReportPeriodFilter.today;
 
     return Row(
       children: [
@@ -1112,6 +1196,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 .toList(),
             onChanged: (val) async {
               if (val == null) return;
+              if (val == ReportPeriodFilter.customDay) {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: customStart ?? DateTime.now(),
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 1)),
+                );
+                if (picked != null && mounted) {
+                  ref.read(reportCustomStartProvider.notifier).state = picked;
+                  ref.read(reportPeriodProvider.notifier).state =
+                      ReportPeriodFilter.customDay;
+                  setState(() => _currentPage = 0);
+                }
+                return;
+              }
               if (val == ReportPeriodFilter.customRange) {
                 final picked = await showDateRangePicker(
                   context: context,
@@ -1580,186 +1679,41 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     DateTime? customStart,
     DateTime? customEnd,
   }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final chipBg = isDark ? const Color(0xFF0F172A) : Colors.white;
-    final onSurface = theme.colorScheme.onSurface;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // System selector on a compact single row
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              _buildFilterChip(
-                label: 'يوزر منجر (الرئيسي)',
-                selected: systemFilter == 'usermanager',
-                onTap: () {
-                  ref.read(reportSystemFilterProvider.notifier).state =
-                      'usermanager';
-                  setState(() => _currentPage = 0);
-                },
-              ),
-              const SizedBox(width: 6),
-              _buildFilterChip(
-                label: 'هوتسبوت',
-                selected: systemFilter == 'hotspot',
-                onTap: () {
-                  ref.read(reportSystemFilterProvider.notifier).state =
-                      'hotspot';
-                  setState(() => _currentPage = 0);
-                },
-              ),
-              const SizedBox(width: 6),
-              _buildFilterChip(
-                label: 'الكل',
-                selected: systemFilter == 'all',
-                onTap: () {
-                  ref.read(reportSystemFilterProvider.notifier).state = 'all';
-                  setState(() => _currentPage = 0);
-                },
-              ),
-            ],
+    // Period selection is handled cleanly via the top Period Dropdown —
+    // keep only the compact System selector row here with zero duplicate buttons.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _buildFilterChip(
+            label: 'يوزر منجر (الرئيسي)',
+            selected: systemFilter == 'usermanager',
+            onTap: () {
+              ref.read(reportSystemFilterProvider.notifier).state =
+                  'usermanager';
+              setState(() => _currentPage = 0);
+            },
           ),
-        ),
-        const SizedBox(height: 8),
-
-        // Date Period selector chips in a single clean horizontal strip
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              _buildPeriodChip('اليوم', ReportPeriodFilter.today, selectedPeriod),
-              const SizedBox(width: 6),
-              _buildPeriodChip(
-                  'أمس', ReportPeriodFilter.yesterday, selectedPeriod),
-              const SizedBox(width: 6),
-              _buildPeriodChip(
-                  'هذا الأسبوع', ReportPeriodFilter.thisWeek, selectedPeriod),
-              const SizedBox(width: 6),
-              _buildPeriodChip(
-                  'هذا الشهر', ReportPeriodFilter.thisMonth, selectedPeriod),
-              const SizedBox(width: 6),
-              _buildPeriodChip(
-                  'الشهر الماضي', ReportPeriodFilter.lastMonth, selectedPeriod),
-              const SizedBox(width: 6),
-              _buildPeriodChip(
-                  'هذه السنة', ReportPeriodFilter.thisYear, selectedPeriod),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: Icon(
-                  Icons.calendar_today,
-                  size: 15,
-                  color: selectedPeriod == ReportPeriodFilter.customDay
-                      ? Colors.white
-                      : AppColors.primary,
-                ),
-                label: Text(
-                  selectedPeriod == ReportPeriodFilter.customDay &&
-                          customStart != null
-                      ? DateFormat('yyyy/MM/dd').format(customStart)
-                      : 'تحديد يوم',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: selectedPeriod == ReportPeriodFilter.customDay
-                        ? Colors.white
-                        : onSurface,
-                    fontWeight: selectedPeriod == ReportPeriodFilter.customDay
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                  ),
-                ),
-                backgroundColor:
-                    selectedPeriod == ReportPeriodFilter.customDay
-                        ? AppColors.primary
-                        : chipBg,
-                side: BorderSide(
-                  color: selectedPeriod == ReportPeriodFilter.customDay
-                      ? AppColors.primary
-                      : (isDark ? const Color(0xFF334155) : AppColors.border),
-                ),
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: customStart ?? DateTime.now(),
-                    firstDate: DateTime(2022),
-                    lastDate: DateTime.now().add(const Duration(days: 1)),
-                  );
-                  if (picked != null) {
-                    ref.read(reportCustomStartProvider.notifier).state = picked;
-                    ref.read(reportPeriodProvider.notifier).state =
-                        ReportPeriodFilter.customDay;
-                    setState(() => _currentPage = 0);
-                  }
-                },
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: Icon(
-                  Icons.date_range,
-                  size: 15,
-                  color: selectedPeriod == ReportPeriodFilter.customRange
-                      ? Colors.white
-                      : AppColors.primary,
-                ),
-                label: Text(
-                  selectedPeriod == ReportPeriodFilter.customRange &&
-                          customStart != null &&
-                          customEnd != null
-                      ? '${DateFormat('MM/dd').format(customStart)} - ${DateFormat('MM/dd').format(customEnd)}'
-                      : 'فترة مخصصة',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: selectedPeriod == ReportPeriodFilter.customRange
-                        ? Colors.white
-                        : onSurface,
-                    fontWeight: selectedPeriod == ReportPeriodFilter.customRange
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                  ),
-                ),
-                backgroundColor:
-                    selectedPeriod == ReportPeriodFilter.customRange
-                        ? AppColors.primary
-                        : chipBg,
-                side: BorderSide(
-                  color: selectedPeriod == ReportPeriodFilter.customRange
-                      ? AppColors.primary
-                      : (isDark ? const Color(0xFF334155) : AppColors.border),
-                ),
-                onPressed: () async {
-                  final range = await showDateRangePicker(
-                    context: context,
-                    firstDate: DateTime(2022),
-                    lastDate: DateTime.now().add(const Duration(days: 1)),
-                    initialDateRange:
-                        (customStart != null && customEnd != null)
-                            ? DateTimeRange(start: customStart, end: customEnd)
-                            : DateTimeRange(
-                                start: DateTime.now()
-                                    .subtract(const Duration(days: 7)),
-                                end: DateTime.now(),
-                              ),
-                  );
-                  if (range != null) {
-                    ref.read(reportCustomStartProvider.notifier).state =
-                        range.start;
-                    ref.read(reportCustomEndProvider.notifier).state =
-                        range.end;
-                    ref.read(reportPeriodProvider.notifier).state =
-                        ReportPeriodFilter.customRange;
-                    setState(() => _currentPage = 0);
-                  }
-                },
-              ),
-              const SizedBox(width: 6),
-              _buildPeriodChip('الكل', ReportPeriodFilter.all, selectedPeriod),
-            ],
+          const SizedBox(width: 6),
+          _buildFilterChip(
+            label: 'هوتسبوت',
+            selected: systemFilter == 'hotspot',
+            onTap: () {
+              ref.read(reportSystemFilterProvider.notifier).state = 'hotspot';
+              setState(() => _currentPage = 0);
+            },
           ),
-        ),
-      ],
+          const SizedBox(width: 6),
+          _buildFilterChip(
+            label: 'الكل',
+            selected: systemFilter == 'all',
+            onTap: () {
+              ref.read(reportSystemFilterProvider.notifier).state = 'all';
+              setState(() => _currentPage = 0);
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -1787,37 +1741,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
             : (isDark ? const Color(0xFF334155) : AppColors.border),
       ),
       onSelected: (_) => onTap(),
-      visualDensity: VisualDensity.compact,
-    );
-  }
-
-  Widget _buildPeriodChip(
-      String label, ReportPeriodFilter value, ReportPeriodFilter current) {
-    final isSelected = value == current;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      selectedColor: AppColors.primary,
-      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
-      checkmarkColor: Colors.white,
-      labelStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-        color: isSelected ? Colors.white : theme.colorScheme.onSurface,
-      ),
-      side: BorderSide(
-        color: isSelected
-            ? AppColors.primary
-            : (isDark ? const Color(0xFF334155) : AppColors.border),
-      ),
-      onSelected: (v) {
-        if (v) {
-          ref.read(reportPeriodProvider.notifier).state = value;
-          setState(() => _currentPage = 0);
-        }
-      },
       visualDensity: VisualDensity.compact,
     );
   }

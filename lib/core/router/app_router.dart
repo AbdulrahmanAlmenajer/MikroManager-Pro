@@ -7,6 +7,7 @@ import '../session/router_session.dart';
 import '../session/session_controller.dart';
 import 'route_guard.dart';
 import '../../features/auth/presentation/router_login_screen.dart';
+import '../../features/dashboard/domain/dashboard_notifier.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/dashboard/presentation/interfaces_traffic_screen.dart';
 import '../../features/subscribers/presentation/subscribers_screen.dart';
@@ -257,6 +258,40 @@ class _MainShellNavigationState extends ConsumerState<MainShellNavigation> {
     final brandPreset = ref.watch(brandPresetProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryAccent = isDark ? brandPreset.secondary : brandPreset.primary;
+
+    // Live router disconnect notification across all tabs
+    ref.listen<DashboardState>(dashboardControllerProvider, (prev, next) {
+      if (prev != null && prev.isConnected && !next.isConnected) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: const Row(
+                children: [
+                  Icon(Icons.wifi_off_rounded, color: Colors.white, size: 19),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'انقطع الاتصال بالراوتر — يرجى التحقق من الشبكة أو إعادة الاتصال.',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: AppColors.danger,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 5),
+              action: SnackBarAction(
+                label: 'إعادة المحاولة',
+                textColor: Colors.white,
+                onPressed: () => ref
+                    .read(dashboardControllerProvider.notifier)
+                    .refreshMetrics(),
+              ),
+            ),
+          );
+      }
+    });
 
     return Scaffold(
       extendBody: true,

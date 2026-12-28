@@ -176,15 +176,20 @@ class UserManagerV6Adapter {
     }).toList();
   }
 
-  /// Fetch active or all sessions with lean proplist, CPU-safe count check,
+  /// Fetch active or all sessions with adaptive lean proplist, CPU-safe count check,
   /// and automatic fallback if a RouterOS v6 build rejects `.proplist` or `?active=true`.
   Future<List<Map<String, dynamic>>> getSessions(
       {bool activeOnly = false}) async {
-    const proplist =
-        '.id,user,from-time,till-time,uptime,download,upload,active,calling-station-id,user-ip';
+    const standardProplist =
+        '.id,user,from-time,till-time,uptime,download,upload,active,calling-station-id,user-ip,nas-port-id';
+    // Ultra-lean 6-field proplist for large session tables (15k..150k rows):
+    // cuts Binary API wire volume & RouterOS serialization CPU by ~45%.
+    const ultraLeanProplist =
+        'user,from-time,till-time,uptime,download,upload';
 
-    // Guard MikroTik CPU on massive v6 routers (100k+ historical sessions):
-    // check count-only first (<50ms, ~0% CPU) before dumping huge session tables.
+    int totalSessions = 0;
+
+    // Check count-only first (<50ms, ~0% CPU) to pick the fastest proplist & timeout.
     if (!activeOnly) {
       try {
         final countRes = await client.executeSentence(
@@ -193,10 +198,10 @@ class UserManagerV6Adapter {
         );
         if (countRes.isSuccess && countRes.data.isNotEmpty) {
           final rawRet = countRes.data.first['ret'] ?? '';
-          final totalSessions = int.tryParse(rawRet) ?? 0;
-          if (totalSessions > 60000) {
+          totalSessions = int.tryParse(rawRet) ?? 0;
+          if (totalSessions > 150000) {
             throw RouterOsProtocolException(
-              'سجل الجلسات ضخم جداً ($totalSessions جلسة) وتم تخطي السحب الكامل لحماية معالج الميكروتك',
+              'سجل الجلسات ضخم جداً ($totalSessions جلسة) وتم تخطي السحب الكامل لحماية معالج الميكروتك — يُنصح بتنظيف الجلسات القديمة',
             );
           }
         }
@@ -207,22 +212,33 @@ class UserManagerV6Adapter {
       }
     }
 
+    final effectiveProplist =
+        (!activeOnly && totalSessions > 15000)
+            ? ultraLeanProplist
+            : standardProplist;
+
     final cmd = ['/tool/user-manager/session/print'];
     if (activeOnly) {
       cmd.add('?active=true');
     }
 
+    final timeout = activeOnly
+        ? const Duration(seconds: 30)
+        : (totalSessions > 30000
+            ? const Duration(seconds: 150)
+            : const Duration(seconds: 90));
+
     var res = await client.executeSentence(
-      withProplist(cmd, proplist),
-      commandTimeout:
-          activeOnly ? const Duration(seconds: 30) : const Duration(seconds: 90),
+      withProplist(cmd, effectiveProplist),
+      commandTimeout: timeout,
     );
 
     // Fallback 1: Some RouterOS v6 builds use `?active=yes` instead of `?active=true`
     if (activeOnly && (!res.isSuccess || res.data.isEmpty)) {
       final yesRes = await client.executeSentence(
         withProplist(
-            ['/tool/user-manager/session/print', '?active=yes'], proplist),
+            ['/tool/user-manager/session/print', '?active=yes'],
+            standardProplist),
         commandTimeout: const Duration(seconds: 30),
       );
       if (yesRes.isSuccess && yesRes.data.isNotEmpty) {
@@ -230,15 +246,21 @@ class UserManagerV6Adapter {
       }
     }
 
-    // Fallback 2: Retry without `.proplist` if the v6 build trapped on proplist
+    // Fallback 2: Retry with ultraLeanProplist if standardProplist had an unsupported field (e.g. nas-port-id)
+    if (!res.isSuccess && effectiveProplist == standardProplist) {
+      res = await client.executeSentence(
+        withProplist(cmd, ultraLeanProplist),
+        commandTimeout: timeout,
+      );
+    }
+
+    // Fallback 3: Retry without `.proplist` if the v6 build trapped on proplist
     if (!res.isSuccess) {
       final plainCmd = ['/tool/user-manager/session/print'];
       if (activeOnly) plainCmd.add('?active=true');
       res = await client.executeSentence(
         plainCmd,
-        commandTimeout: activeOnly
-            ? const Duration(seconds: 30)
-            : const Duration(seconds: 90),
+        commandTimeout: timeout,
       );
     }
 

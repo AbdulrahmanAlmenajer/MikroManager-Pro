@@ -65,13 +65,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
-              content: Text(
-                'تنبيه: لم يتم جلب جميع بيانات الجلسات والكروت من الراوتر كاملة (${next.first})',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              content: const Text(
+                'تنبيه: لم يتم جلب جميع بيانات الجلسات والكروت من الراوتر كاملة — عُرضت البيانات المتاحة.',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
               ),
               backgroundColor: AppColors.warning,
               behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 5),
+              duration: const Duration(seconds: 4),
               action: SnackBarAction(
                 label: 'إعادة الجلب',
                 textColor: Colors.white,

@@ -365,11 +365,17 @@ class SubscribersRepository {
     } catch (e) {
       sessionsFallbackToActiveOnly = true;
       sessionErrorMessage = e.toString();
-      try {
-        sessionsRes = await adapter.getUserManagerSessions(activeOnly: true);
-      } catch (e2) {
-        sessionErrorMessage = '${e.toString()} | ${e2.toString()}';
-        sessionsRes = const [];
+      // If the router session table is huge (e.g., 60,000+ rows on RouterOS v6),
+      // even `?active=yes` linearly scans the entire table and times out; skip it
+      // and rely on `/ip/hotspot/active/print` right below (< 0.1s).
+      final isHugeTable = sessionErrorMessage.contains('سجل الجلسات ضخم');
+      if (!isHugeTable) {
+        try {
+          sessionsRes = await adapter.getUserManagerSessions(activeOnly: true);
+        } catch (e2) {
+          sessionErrorMessage = '${e.toString()} | ${e2.toString()}';
+          sessionsRes = const [];
+        }
       }
     }
 

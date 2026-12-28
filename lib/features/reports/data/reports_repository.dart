@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:isolate';
 import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
@@ -63,6 +64,18 @@ enum ReportPeriodFilter {
   all,
 }
 
+enum ReportViewMode {
+  usedCards('الكروت المستخدمة'),
+  allRouterCards('جميع الكروت (الراوتر)'),
+  expiredCards('الكروت المنتهية'),
+  activeSessions('الجلسات النشطة (Active)'),
+  devicesVlan('تقارير الأجهزة / الفيلانات'),
+  salesPayments('المبيعات والتحصيل');
+
+  final String labelArabic;
+  const ReportViewMode(this.labelArabic);
+}
+
 class ApUsageBreakdown {
   final int? apId;
   final String apName;
@@ -91,12 +104,15 @@ class CardUsageReportItem {
   final int bytesIn;
   final int bytesOut;
   final String? uptimeText;
+  final String? remainingTimeText;
+  final String? serialNumber;
   final int? apId;
   final String apName;
   final String? userMac;
   final String? userIp;
   final double price;
   final bool isCurrentlyActive;
+  final bool isExpired;
 
   const CardUsageReportItem({
     required this.cardName,
@@ -108,12 +124,15 @@ class CardUsageReportItem {
     this.bytesIn = 0,
     this.bytesOut = 0,
     this.uptimeText,
+    this.remainingTimeText,
+    this.serialNumber,
     this.apId,
     this.apName = 'غير محدد',
     this.userMac,
     this.userIp,
     this.price = 0.0,
     this.isCurrentlyActive = false,
+    this.isExpired = false,
   });
 
   int get totalBytes => bytesIn + bytesOut;
@@ -231,6 +250,8 @@ class HonestReportData {
   final HonestPaymentsSummary payments;
   final HonestComparisonSummary comparison;
   final List<UsageObservationsTableData> allObservations;
+  final List<SubscriberModel> allSubscribers;
+  final Map<String, String> serialByCard;
   final Map<DateTime, int> dailyBytesByDate;
   final Map<String, Map<DateTime, int>> dailyBytesBySystem;
   final Set<String> activeUsernames;
@@ -245,6 +266,8 @@ class HonestReportData {
     required this.payments,
     required this.comparison,
     this.allObservations = const [],
+    this.allSubscribers = const [],
+    this.serialByCard = const {},
     this.dailyBytesByDate = const {},
     this.dailyBytesBySystem = const {},
     this.activeUsernames = const {},
@@ -798,10 +821,40 @@ class ReportsRepository {
       sysMap[dayKey] = (sysMap[dayKey] ?? 0) + bytes;
     }
 
+    // Build fast card -> serial lookup from local voucher batches & subscriber comments
+    final Map<String, String> serialByCard = {};
+    try {
+      final batches = await _db.select(_db.voucherBatchesTable).get();
+      for (final b in batches) {
+        if (b.vouchersJson.isEmpty) continue;
+        try {
+          final decoded = jsonDecode(b.vouchersJson);
+          if (decoded is List) {
+            for (final item in decoded) {
+              if (item is Map) {
+                final u = item['username']?.toString() ?? '';
+                final sn = item['serialNumber']?.toString() ?? '';
+                if (u.isNotEmpty && sn.isNotEmpty) {
+                  serialByCard[u] = sn;
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    for (final s in subscribers) {
+      if (!serialByCard.containsKey(s.username)) {
+        final sn = extractSerialFromComment(s.comment);
+        if (sn != null) serialByCard[s.username] = sn;
+      }
+    }
+
     final params = _ReportComputeParams(
       subscribers: subscribers,
       profilePrices: profilePrices,
       observations: observations,
+      serialByCard: serialByCard,
       dailyBytesByDate: dailyBytesByDate,
       dailyBytesBySystem: dailyBytesBySystem,
       payments: payments,
@@ -1054,6 +1107,205 @@ class ReportsRepository {
       undatedItems: undatedItems,
     );
   }
+  /// Extracts a serial number token like `SN-0042` from a RouterOS comment.
+  static String? extractSerialFromComment(String? comment) {
+    if (comment == null || comment.isEmpty) return null;
+    final m = RegExp(r'(?:SN|S/N|SER|#)[\s:\-_]*([A-Za-z0-9\-]+)',
+            caseSensitive: false)
+        .firstMatch(comment);
+    if (m != null) return m.group(0)?.trim();
+    return null;
+  }
+
+  /// Builds rich table rows for any [ReportViewMode] (`usedCards`, `allRouterCards`,
+  /// `expiredCards`, `activeSessions`, `devicesVlan`, `salesPayments`) with exact
+  /// verified counts, revenue, bytes, and top active device/VLAN.
+  static ({
+    List<CardUsageReportItem> rows,
+    double totalRevenue,
+    int totalBytes,
+    List<ApUsageBreakdown> byDevice,
+    ApUsageBreakdown? topDevice,
+  }) buildViewDataset({
+    required HonestReportData honest,
+    required PeriodUsageReport periodReport,
+    required ReportViewMode viewMode,
+    String systemFilter = 'usermanager',
+    String? apFilter,
+    String searchQuery = '',
+  }) {
+    final q = searchQuery.trim().toLowerCase();
+    final subByUser = <String, SubscriberModel>{
+      for (final s in honest.allSubscribers) s.username: s,
+    };
+
+    CardUsageReportItem enrichItem(CardUsageReportItem item) {
+      final sub = subByUser[item.cardName];
+      final sn = item.serialNumber ??
+          honest.serialByCard[item.cardName] ??
+          extractSerialFromComment(sub?.comment);
+      final rem = item.remainingTimeText ??
+          MikrotikDateParser.computeRemainingTime(
+            limitUptime: sub?.limitUptime,
+            uptimeUsed: item.uptimeText ?? sub?.uptime,
+          );
+      return CardUsageReportItem(
+        cardName: item.cardName,
+        profile: item.profile,
+        cardType: item.cardType,
+        usedAt: item.usedAt,
+        lastSeenAt: item.lastSeenAt,
+        dateIsApproximate: item.dateIsApproximate,
+        bytesIn: item.bytesIn,
+        bytesOut: item.bytesOut,
+        uptimeText: item.uptimeText ?? sub?.uptime,
+        remainingTimeText: rem,
+        serialNumber: sn,
+        apId: item.apId,
+        apName: item.apName,
+        userMac: item.userMac ?? sub?.macAddress,
+        userIp: item.userIp ?? sub?.ipAddress,
+        price: item.price,
+        isCurrentlyActive: item.isCurrentlyActive || (sub?.isActive ?? false),
+        isExpired:
+            item.isExpired || (sub?.isExpired ?? false) || (sub?.isDisabled ?? false),
+      );
+    }
+
+    CardUsageReportItem fromSubscriber(SubscriberModel s) {
+      final cardType =
+          s.type == SubscriberType.hotspot ? 'hotspot' : 'usermanager';
+      final price = honest.profilePrices[s.profile] ?? 0.0;
+      final resolvedAp = (s.apName != null && s.apName!.trim().isNotEmpty)
+          ? s.apName!.trim()
+          : 'غير محدد';
+      final sn = honest.serialByCard[s.username] ??
+          extractSerialFromComment(s.comment);
+      final rem = MikrotikDateParser.computeRemainingTime(
+        limitUptime: s.limitUptime,
+        uptimeUsed: s.uptime,
+      );
+      return CardUsageReportItem(
+        cardName: s.username,
+        profile: s.profile,
+        cardType: cardType,
+        usedAt: s.firstUsedAt ??
+            s.lastUsedAt ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+        lastSeenAt: s.lastUsedAt,
+        dateIsApproximate: s.firstUsedAt == null,
+        bytesIn: s.bytesIn,
+        bytesOut: s.bytesOut,
+        uptimeText: s.uptime,
+        remainingTimeText: rem,
+        serialNumber: sn,
+        apId: s.apId,
+        apName: resolvedAp,
+        userMac: s.macAddress,
+        userIp: s.ipAddress,
+        price: price,
+        isCurrentlyActive: s.isActive,
+        isExpired: s.isExpired || s.isDisabled,
+      );
+    }
+
+    bool matchesFilters(CardUsageReportItem item) {
+      if (systemFilter != 'all' && item.cardType != systemFilter) return false;
+      if (apFilter != null && apFilter.isNotEmpty && item.apName != apFilter) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        return item.cardName.toLowerCase().contains(q) ||
+            item.profile.toLowerCase().contains(q) ||
+            item.apName.toLowerCase().contains(q) ||
+            (item.serialNumber ?? '').toLowerCase().contains(q) ||
+            (item.userMac ?? '').toLowerCase().contains(q) ||
+            (item.userIp ?? '').toLowerCase().contains(q);
+      }
+      return true;
+    }
+
+    List<CardUsageReportItem> rows;
+    switch (viewMode) {
+      case ReportViewMode.usedCards:
+      case ReportViewMode.devicesVlan:
+      case ReportViewMode.salesPayments:
+        rows = periodReport.items.map(enrichItem).toList();
+        break;
+      case ReportViewMode.allRouterCards:
+        rows = honest.allSubscribers
+            .map(fromSubscriber)
+            .where(matchesFilters)
+            .toList();
+        break;
+      case ReportViewMode.expiredCards:
+        rows = honest.allSubscribers
+            .where((s) => s.isExpired || s.isDisabled)
+            .map(fromSubscriber)
+            .where(matchesFilters)
+            .toList();
+        break;
+      case ReportViewMode.activeSessions:
+        rows = honest.allSubscribers
+            .where((s) => s.isActive)
+            .map(fromSubscriber)
+            .where(matchesFilters)
+            .toList();
+        break;
+    }
+
+    // Aggregate per Device / Hotspot VLAN accurately from the active dataset
+    final Map<String, _ApAgg> devMap = {};
+    double rev = 0.0;
+    int bytes = 0;
+    for (final r in rows) {
+      rev += r.price;
+      bytes += r.totalBytes;
+      final agg = devMap.putIfAbsent(
+        r.apName,
+        () => _ApAgg(apId: r.apId, apName: r.apName),
+      );
+      agg.cardsCount++;
+      agg.totalSales += r.price;
+      agg.totalBytes += r.totalBytes;
+    }
+
+    final byDevice = devMap.values
+        .map((a) => ApUsageBreakdown(
+              apId: a.apId,
+              apName: a.apName,
+              cardsCount: a.cardsCount,
+              totalSales: a.totalSales,
+              totalBytes: a.totalBytes,
+            ))
+        .toList()
+      ..sort((a, b) {
+        final c = b.cardsCount.compareTo(a.cardsCount);
+        if (c != 0) return c;
+        return b.totalBytes.compareTo(a.totalBytes);
+      });
+
+    // Prefer named devices/VLANs over 'غير محدد' for Top Active Device highlight
+    ApUsageBreakdown? topDevice;
+    if (byDevice.isNotEmpty) {
+      topDevice = byDevice.firstWhere(
+        (d) => d.apName != 'غير محدد',
+        orElse: () => byDevice.first,
+      );
+    }
+
+    return (
+      rows: rows,
+      totalRevenue: viewMode == ReportViewMode.usedCards
+          ? periodReport.totalRevenue
+          : rev,
+      totalBytes: viewMode == ReportViewMode.usedCards
+          ? periodReport.totalBytesUsed
+          : bytes,
+      byDevice: byDevice,
+      topDevice: topDevice,
+    );
+  }
 }
 
 class _ApAgg {
@@ -1070,6 +1322,7 @@ class _ReportComputeParams {
   final List<SubscriberModel> subscribers;
   final Map<String, double> profilePrices;
   final List<UsageObservationsTableData> observations;
+  final Map<String, String> serialByCard;
   final Map<DateTime, int> dailyBytesByDate;
   final Map<String, Map<DateTime, int>> dailyBytesBySystem;
   final List<PaymentsTableData> payments;
@@ -1082,6 +1335,7 @@ class _ReportComputeParams {
     required this.subscribers,
     required this.profilePrices,
     required this.observations,
+    this.serialByCard = const {},
     this.dailyBytesByDate = const {},
     this.dailyBytesBySystem = const {},
     required this.payments,
@@ -1302,6 +1556,8 @@ HonestReportData _computeHonestReportStatic(_ReportComputeParams params) {
     payments: paymentsSummary,
     comparison: comparison,
     allObservations: filteredObservations,
+    allSubscribers: filteredSubscribers,
+    serialByCard: params.serialByCard,
     dailyBytesByDate: params.dailyBytesByDate,
     dailyBytesBySystem: params.dailyBytesBySystem,
     activeUsernames: activeUsernames,

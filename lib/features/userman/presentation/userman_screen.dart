@@ -1263,7 +1263,14 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
       final user = (s['user'] ?? s['username'] ?? '').toString().toLowerCase();
       final ip =
           (s['user-ip'] ?? s['nas-ip-address'] ?? '').toString().toLowerCase();
-      return user.contains(_searchQuery) || ip.contains(_searchQuery);
+      final mac = (s['calling-station-id'] ?? '').toString().toLowerCase();
+      final vlan = (s['nas-port-id'] ?? s['server'] ?? '')
+          .toString()
+          .toLowerCase();
+      return user.contains(_searchQuery) ||
+          ip.contains(_searchQuery) ||
+          mac.contains(_searchQuery) ||
+          vlan.contains(_searchQuery);
     }).toList();
 
     if (filtered.isEmpty) {
@@ -1313,16 +1320,19 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
       onRefresh: () =>
           ref.read(usermanControllerProvider.notifier).refreshAll(),
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         itemCount: filtered.length,
         itemBuilder: (context, index) {
           final session = filtered[index];
           final id = session['.id']?.toString() ?? '';
           final username =
               (session['user'] ?? session['username'] ?? 'مجهول').toString();
-          final ip =
-              (session['user-ip'] ?? session['calling-station-id'] ?? '-')
-                  .toString();
+          final ip = (session['user-ip'] ?? session['user-address'] ?? '-')
+              .toString();
+          final mac = (session['calling-station-id'] ?? '-').toString();
+          final vlan = (session['nas-port-id'] ?? session['server'] ?? '')
+              .toString()
+              .trim();
           final uptime = (session['uptime'] ?? '-').toString();
 
           return Card(
@@ -1333,11 +1343,44 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                 radius: 18,
                 child: Icon(Icons.flash_on, color: Colors.white, size: 20),
               ),
-              title: Text(username,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              subtitle: Text('IP / Station: $ip | المدة: $uptime',
-                  style: const TextStyle(
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      username,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                  if (vlan.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        vlan,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              subtitle: Text(
+                'IP: $ip  |  MAC: $mac\nالمدة: $uptime',
+                style: const TextStyle(
                       fontSize: 12, color: AppColors.textSecondary)),
               trailing: ElevatedButton(
                 style: ElevatedButton.styleFrom(

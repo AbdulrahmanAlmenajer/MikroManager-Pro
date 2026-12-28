@@ -168,6 +168,18 @@
     - `test/opt_features_test.dart` (جديد) + تحديث `test/widget_test.dart`: اختبارات وحدة وواجهات متجاوبة (`412×915` و`1280×800`) تغطي الثيمات، استبعاد الأحرف المتشابهة، تصنيف الكروت المنتهية، حسابات الموزعين، والشاشات الجديدة.
     - **نتيجة التحقق الشامل:** `dart analyze` = **`No issues found!`** | `flutter test` عبر كامل المستودع = **128/128 اختبار ناجح (`100%`)**.
 
+---
+
+### ترقية المتصلين النشطين (Active + VLAN/Hotspot) + جدول التقارير التفصيلي + نافذة التقدم الموحدة
+- **التاريخ:** 2026-12-28
+- **الملفات المضافة / المعدّلة:**
+  - `lib/core/widgets/operation_progress_overlay.dart` (جديد): بطاقة ونافذة تقدم عمليات موحدة (`OperationProgressCard` / `OperationProgressOverlay`) بأيقونة مزامنة دوّارة، شريط تقدم حقيقي `1%–100%`، عدّاد **`الوقت المستغرق: MM:SS`**، قراءة `CPU%`، وزر إيقاف آمن — مفعّلة في التقارير ورفع الكروت.
+  - `lib/core/network/routeros_adapter.dart` و`lib/features/subscribers/data/subscribers_repository.dart`: إضافة حقل `server` إلى `getHotspotActive()` وربط `nas-port-id`/`server` ببيانات المشتركين لتحديد اسم الهوتسبوت/الفيلان بدقة.
+  - `lib/features/hotspot/presentation/hotspot_screen.dart` و`lib/features/userman/presentation/userman_screen.dart`: عرض **رقم الكرت + شارة الهوتسبوت/الفيلان + IP + MAC + الوقت المستخدم والمتبقي** للمتصلين النشطين مع إمكانية البحث باسم الفيلان/الهوتسبوت.
+  - `lib/core/utils/mikrotik_date_parser.dart`: إضافة `formatDurationHms` و`computeRemainingTime` لحساب الوقت المتبقي بدقة.
+  - `lib/features/reports/data/reports_repository.dart` و`reports_notifier.dart` و`reports_screen.dart`: إضافة القوائم المنسدلة (**نوع التقرير**: الكروت المستخدمة، جميع الكروت بالراوتر، المنتهية، الجلسات النشطة، تقارير الأجهزة/الفيلانات، المبيعات والتحصيل + **الفترة الزمنية**: اليوم، أمس، الأسبوع، الشهر، الشهر الماضي، السنة، من تاريخ إلى تاريخ، الكل)، **بطاقة أكثر جهاز/فيلان شغال**، جدول الأجهزة والفيلانات (الكروت، السحب MB/GB، إجمالي المبلغ، الحصة %)، والجدول التفصيلي ذو الرأس التيركوازي بـ 11 عموداً وترقيم 50 صف/صفحة.
+  - `test/reports_and_active_vlan_test.dart` (جديد): اختبارات حسابية وواجهات متجاوبة (`412×915` و`1280×800`).
+
 
 
 

@@ -150,4 +150,36 @@ class MikrotikDateParser {
     final gb = totalBytes / (1024 * 1024 * 1024);
     return '${gb.toStringAsFixed(decimals)} GB';
   }
+
+  /// Formats seconds into clean `HH:mm:ss` or `Xd HH:mm:ss` string.
+  static String formatDurationHms(int totalSeconds) {
+    if (totalSeconds <= 0) return '00:00:00';
+    final days = totalSeconds ~/ 86400;
+    final rem = totalSeconds % 86400;
+    final hours = (rem ~/ 3600).toString().padLeft(2, '0');
+    final mins = ((rem % 3600) ~/ 60).toString().padLeft(2, '0');
+    final secs = (rem % 60).toString().padLeft(2, '0');
+    if (days > 0) {
+      return '${days}d $hours:$mins:$secs';
+    }
+    return '$hours:$mins:$secs';
+  }
+
+  /// Computes remaining time from [sessionTimeLeft] or `[limitUptime] - [uptimeUsed]`.
+  static String computeRemainingTime({
+    String? sessionTimeLeft,
+    String? limitUptime,
+    String? uptimeUsed,
+  }) {
+    final direct = sessionTimeLeft?.trim() ?? '';
+    if (direct.isNotEmpty && direct != '-' && direct != '0s') {
+      final sec = parseUptimeSeconds(direct);
+      return sec > 0 ? formatDurationHms(sec) : direct;
+    }
+    final limitSec = parseUptimeSeconds(limitUptime);
+    if (limitSec <= 0) return 'غير محدد';
+    final usedSec = parseUptimeSeconds(uptimeUsed);
+    final remaining = (limitSec - usedSec).clamp(0, limitSec);
+    return formatDurationHms(remaining);
+  }
 }

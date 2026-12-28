@@ -248,7 +248,7 @@ class RouterOsBinaryAdapter implements RouterOsAdapter {
   @override
   Future<List<Map<String, dynamic>>> getHotspotActive() async {
     const proplist =
-        '.id,user,address,mac-address,uptime,bytes-in,bytes-out,session-time-left';
+        '.id,user,server,address,mac-address,uptime,bytes-in,bytes-out,session-time-left';
     final res = await _client.executeSentence(
       withProplist(['/ip/hotspot/active/print'], proplist),
     );

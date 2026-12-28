@@ -171,9 +171,11 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
       final user = u['user']?.toString().toLowerCase() ?? '';
       final address = u['address']?.toString().toLowerCase() ?? '';
       final mac = u['mac-address']?.toString().toLowerCase() ?? '';
+      final server = u['server']?.toString().toLowerCase() ?? '';
       return user.contains(_searchQuery) ||
           address.contains(_searchQuery) ||
-          mac.contains(_searchQuery);
+          mac.contains(_searchQuery) ||
+          server.contains(_searchQuery);
     }).toList();
 
     if (filtered.isEmpty) {
@@ -199,23 +201,31 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
       onRefresh: () =>
           ref.read(hotspotControllerProvider.notifier).refreshAll(),
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         itemCount: filtered.length,
         itemBuilder: (context, index) {
           final item = filtered[index];
           final id = item['.id']?.toString() ?? '';
           final username = item['user']?.toString() ?? 'غير معروف';
+          final server = (item['server']?.toString().trim().isNotEmpty == true)
+              ? item['server'].toString().trim()
+              : 'hotspot';
           final ip = item['address']?.toString() ?? '-';
           final mac = item['mac-address']?.toString() ?? '-';
           final uptime = item['uptime']?.toString() ?? '-';
+          final timeLeft = item['session-time-left']?.toString();
           final bytesIn = _formatBytes(item['bytes-in']);
           final bytesOut = _formatBytes(item['bytes-out']);
 
           return Card(
-            margin: const EdgeInsets.only(bottom: 12),
+            margin: const EdgeInsets.only(bottom: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
@@ -225,36 +235,99 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                         child:
                             Icon(Icons.person, color: Colors.white, size: 20),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(username,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 16)),
-                            Text('IP: $ip | MAC: $mac',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary)),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15.5,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppColors.primary
+                                          .withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.lan_outlined,
+                                          size: 12, color: AppColors.primary),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        server,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  'IP: $ip',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontFamily: 'monospace',
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                Text(
+                                  'MAC: $mac',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontFamily: 'monospace',
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
-                      // Kick Button
+                      const SizedBox(width: 6),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.danger,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
+                              horizontal: 10, vertical: 7),
+                          minimumSize: const Size(0, 34),
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
                         onPressed: () => _confirmKick(context, id, username),
-                        icon: const Icon(Icons.power_settings_new, size: 16),
-                        label: const Text('فصل (Kick)',
+                        icon: const Icon(Icons.power_settings_new, size: 15),
+                        label: const Text('فصل',
                             style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                                fontSize: 11.5, fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ),
@@ -262,7 +335,10 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
-                      _buildMiniInfo(Icons.timer_outlined, 'الوقت', uptime),
+                      _buildMiniInfo(Icons.timer_outlined, 'المستخدم', uptime),
+                      if (timeLeft != null && timeLeft.isNotEmpty)
+                        _buildMiniInfo(
+                            Icons.hourglass_bottom_rounded, 'المتبقي', timeLeft),
                       _buildMiniInfo(Icons.arrow_downward, 'تنزيل', bytesOut),
                       _buildMiniInfo(Icons.arrow_upward, 'رفع', bytesIn),
                     ],

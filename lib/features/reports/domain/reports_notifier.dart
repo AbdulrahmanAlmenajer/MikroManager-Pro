@@ -55,6 +55,9 @@ final reportsCancellationTokenProvider =
     StateProvider<CancellationToken?>((ref) => null);
 
 // Filter state for the User Manager Usage / GB / AP Report
+final reportViewModeProvider =
+    StateProvider<ReportViewMode>((ref) => ReportViewMode.usedCards);
+
 final reportPeriodProvider =
     StateProvider<ReportPeriodFilter>((ref) => ReportPeriodFilter.today);
 

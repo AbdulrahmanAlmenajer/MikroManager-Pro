@@ -197,6 +197,13 @@ class SubscribersRepository {
         cachedMacToAp: cachedMacToAp,
       );
 
+      final activeServer = active?['server']?.toString().trim();
+      final resolvedApName = (apMatch?.name.isNotEmpty == true)
+          ? apMatch!.name
+          : (activeServer != null && activeServer.isNotEmpty
+              ? activeServer
+              : null);
+
       return SubscriberModel(
         id: u['.id']?.toString() ?? '',
         username: name,
@@ -215,7 +222,7 @@ class SubscribersRepository {
         limitBytesTotal: limitBytes,
         comment: comment,
         apId: apMatch?.id,
-        apName: apMatch?.name,
+        apName: resolvedApName,
       );
     }).toList();
   }
@@ -238,8 +245,10 @@ class SubscribersRepository {
           final mac = (h['mac-address'] ?? '').toUpperCase();
           final ip = h['to-address'] ?? h['address'] ?? '';
           final port = h['bridge-port'] ?? '';
+          final server = h['server'] ?? '';
+          final effectiveVlan = server.isNotEmpty ? server : port;
           if (mac.isNotEmpty) {
-            if (port.isNotEmpty) macToInterface[mac] = port;
+            if (effectiveVlan.isNotEmpty) macToInterface[mac] = effectiveVlan;
             if (ip.isNotEmpty) ipToMac[ip] = mac;
           }
         }
@@ -448,8 +457,13 @@ class SubscribersRepository {
               s['host-ip']?.toString() ??
               '')
           .trim();
+      final sNasPort = (s['nas-port-id']?.toString() ??
+              s['server']?.toString() ??
+              '')
+          .trim();
       if (sMac.isNotEmpty) agg.latestMac = sMac;
       if (sIp.isNotEmpty && sIp != '0.0.0.0') agg.latestIp = sIp;
+      if (sNasPort.isNotEmpty) agg.latestNasPortId = sNasPort;
     }
 
     // For v7, /user-manager/user/print doesn't always carry active-profile on user record
@@ -536,6 +550,15 @@ class SubscribersRepository {
             upSec > 0 ? now.subtract(Duration(seconds: upSec)) : now;
       }
 
+      final activeServer = (hsActive?['server']?.toString().trim() ?? '');
+      final resolvedVlanOrAp = (apMatch?.name.isNotEmpty == true)
+          ? apMatch!.name
+          : (activeServer.isNotEmpty
+              ? activeServer
+              : (agg?.latestNasPortId?.isNotEmpty == true
+                  ? agg!.latestNasPortId
+                  : null));
+
       return SubscriberModel(
         id: u['.id']?.toString() ?? '',
         username: name,
@@ -550,11 +573,14 @@ class SubscribersRepository {
         uptime: effectiveUptime,
         bytesIn: effectiveIn,
         bytesOut: effectiveOut,
+        limitUptime: hsActive?['session-time-left']?.toString() ??
+            u['actual-profile-left']?.toString() ??
+            u['limit-uptime']?.toString(),
         comment: comment,
         firstUsedAt: effectiveFirstUsed,
         lastUsedAt: effectiveLastUsed,
         apId: apMatch?.id,
-        apName: apMatch?.name,
+        apName: resolvedVlanOrAp,
       );
     }).toList();
 
@@ -900,6 +926,7 @@ class _UmSessionAggregate {
   DateTime? lastSeen;
   String? latestMac;
   String? latestIp;
+  String? latestNasPortId;
   String? latestUptime;
   int totalUptimeSeconds = 0;
 

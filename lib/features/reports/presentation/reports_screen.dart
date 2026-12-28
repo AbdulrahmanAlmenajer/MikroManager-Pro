@@ -7,11 +7,12 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/theme_provider.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/utils/excel_export_helper.dart';
 import '../../../core/utils/pdf_generator_helper.dart';
-import '../../../core/widgets/task_progress_widget.dart';
+import '../../../core/widgets/operation_progress_overlay.dart';
 import '../../../core/utils/mikrotik_date_parser.dart';
 import '../data/reports_repository.dart';
 import '../domain/reports_notifier.dart';
@@ -30,7 +31,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
-  int _pageLimit = 50;
+  static const int _pageSize = 50;
+  int _currentPage = 0;
+  bool _tableViewMode = true;
 
   @override
   void initState() {
@@ -63,9 +66,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
       },
       child: Scaffold(
         appBar: AppBar(
+          titleSpacing: 12,
           title: const Text(
             'تقارير اليوزر منجر والمبيعات',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
           ),
           bottom: TabBar(
             controller: _tabController,
@@ -90,7 +96,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           ),
           actions: [
             IconButton(
-              icon: const Icon(Icons.picture_as_pdf_outlined),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(5),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
               tooltip: 'تصدير PDF للتقرير المحدد',
               onPressed: () {
                 periodReportAsync.whenData(
@@ -99,7 +108,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               },
             ),
             IconButton(
-              icon: const Icon(Icons.grid_on_rounded),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(5),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              icon: const Icon(Icons.grid_on_rounded, size: 20),
               tooltip: 'تصدير Excel (.xlsx) للتقرير المحدد',
               onPressed: () {
                 periodReportAsync.whenData(
@@ -112,7 +124,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               },
             ),
             IconButton(
-              icon: const Icon(Icons.table_chart_outlined),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(5),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              icon: const Icon(Icons.table_chart_outlined, size: 20),
               tooltip: 'تصدير CSV للتقرير المحدد',
               onPressed: () {
                 periodReportAsync.whenData(
@@ -121,7 +136,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
               },
             ),
             IconButton(
-              icon: const Icon(Icons.refresh_rounded),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(5),
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              icon: const Icon(Icons.refresh_rounded, size: 20),
               tooltip: 'تحديث من الراوتر واكتشاف نقاط البث',
               onPressed: () {
                 ref.invalidate(honestReportProvider);
@@ -130,45 +148,59 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ref.invalidate(profilePricesListProvider);
               },
             ),
+            const SizedBox(width: 4),
           ],
         ),
-        body: Column(
+        body: Stack(
           children: [
-            if (progressState != null)
-              AppTaskProgressBanner(
-                progress: progressState,
-                onCancel: () {
-                  ref.read(reportsCancellationTokenProvider)?.cancel();
-                },
-              ),
-            if (reportWarnings.isNotEmpty)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: AppColors.warning.withValues(alpha: 0.45)),
+            Column(
+              children: [
+                if (reportWarnings.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                          color: AppColors.warning.withValues(alpha: 0.45)),
+                    ),
+                    child: Text(
+                      'التقرير جزئي: ${reportWarnings.join(' ')}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildUsageReportTab(honestReportAsync, periodReportAsync),
+                      _buildFinancialsAndPricesTab(
+                          honestReportAsync, paymentsAsync),
+                      _buildAuditLogsTab(auditLogsAsync),
+                    ],
+                  ),
                 ),
-                child: Text(
-                  'التقرير جزئي: ${reportWarnings.join(' ')}',
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  _buildUsageReportTab(honestReportAsync, periodReportAsync),
-                  _buildFinancialsAndPricesTab(
-                      honestReportAsync, paymentsAsync),
-                  _buildAuditLogsTab(auditLogsAsync),
-                ],
-              ),
+              ],
             ),
+            if (progressState != null)
+              Positioned.fill(
+                child: OperationProgressOverlay(
+                  title: progressState.stageTitle.isNotEmpty
+                      ? progressState.stageTitle
+                      : 'بدأت مزامنة البيانات في الخلفية.',
+                  subtitle: progressState.detailText ?? 'جارِ تجهيز البيانات...',
+                  hint:
+                      'يرجى الانتظار وعدم إغلاق التطبيق حتى تنتهي مزامنة التقارير.',
+                  progress: progressState.progressPercent,
+                  cancelLabel: 'إيقاف المزامنة',
+                  onCancel: () {
+                    ref.read(reportsCancellationTokenProvider)?.cancel();
+                  },
+                ),
+              ),
           ],
         ),
       ),
@@ -189,33 +221,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
     return honestAsync.when(
       loading: () => Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const CircularProgressIndicator(color: AppColors.primary),
-              const SizedBox(height: 16),
-              Text(
-                progressState?.stageTitle ??
-                    'جاري تحليل جلسات اليوزر منجر ونقاط البث...',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-              if (progressState?.detailText != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  progressState!.detailText!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ],
+          padding: const EdgeInsets.all(20),
+          child: OperationProgressCard(
+            title: progressState?.stageTitle ??
+                'بدأت مزامنة البيانات في الخلفية.',
+            subtitle: progressState?.detailText ??
+                'جاري تحليل جلسات اليوزر منجر والأجهزة والفيلانات...',
+            progress: progressState?.progressPercent,
+            cancelLabel: 'إيقاف المزامنة',
+            onCancel: () =>
+                ref.read(reportsCancellationTokenProvider)?.cancel(),
           ),
         ),
       ),
@@ -268,14 +283,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           return const Center(child: CircularProgressIndicator());
         }
 
+        final selectedViewMode = ref.watch(reportViewModeProvider);
         final selectedPeriod = ref.watch(reportPeriodProvider);
         final customStart = ref.watch(reportCustomStartProvider);
         final customEnd = ref.watch(reportCustomEndProvider);
         final apFilter = ref.watch(reportApFilterProvider);
         final systemFilter = ref.watch(reportSystemFilterProvider);
+        final searchQuery = ref.watch(reportSearchQueryProvider);
         final syncMeta = ref.watch(reportsSyncMetaProvider);
+        final brandPreset = ref.watch(brandPresetProvider);
 
-        // Compute unfiltered list for this period to discover all available AP names in dropdown
+        // Compute unfiltered list for this period to discover all available AP / VLAN names in dropdown
         final allForPeriod = ReportsRepository.buildPeriodUsageReport(
           observations: honest.allObservations,
           profilePrices: honest.profilePrices,
@@ -287,8 +305,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           apFilter: null,
         );
 
-        final apNames =
-            allForPeriod.byAccessPoint.map((a) => a.apName).toSet().toList();
+        final viewDataset = ReportsRepository.buildViewDataset(
+          honest: honest,
+          periodReport: periodReport,
+          viewMode: selectedViewMode,
+          systemFilter: systemFilter,
+          apFilter: apFilter,
+          searchQuery: searchQuery,
+        );
+
+        final apNames = {
+          ...allForPeriod.byAccessPoint.map((a) => a.apName),
+          ...viewDataset.byDevice.map((d) => d.apName),
+        }.toList();
 
         final profileTotals =
             <String, ({int count, double sales, int bytes})>{};
@@ -322,16 +351,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
         final sortedTimeline = timelineTotals.entries.toList()
           ..sort((a, b) => b.key.compareTo(a.key));
 
-        final displayedItems = [
-          ...periodReport.items,
-          ...periodReport.undatedItems,
-        ];
-        final visibleCount = displayedItems.length > _pageLimit
-            ? _pageLimit
-            : displayedItems.length;
+        final displayedItems = viewDataset.rows;
+        final totalPages = displayedItems.isEmpty
+            ? 1
+            : ((displayedItems.length - 1) ~/ _pageSize) + 1;
+        final safePage = _currentPage.clamp(0, totalPages - 1);
+        final pageStart = safePage * _pageSize;
+        final pageEnd = (pageStart + _pageSize).clamp(0, displayedItems.length);
+        final pageRows = displayedItems.isEmpty
+            ? const <CardUsageReportItem>[]
+            : displayedItems.sublist(pageStart, pageEnd);
 
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
+        final headerTeal = brandPreset.primary;
 
         return RefreshIndicator(
           color: AppColors.primary,
@@ -378,7 +411,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     ),
                   ),
 
-                // 1. System Filter + Period Chips
+                // 1. Dual Dropdown Selectors (Report Type + Period) & System Filter
+                _buildReportDropdownsBar(
+                  selectedViewMode: selectedViewMode,
+                  selectedPeriod: selectedPeriod,
+                  customStart: customStart,
+                  customEnd: customEnd,
+                  accentColor: headerTeal,
+                ),
+                const SizedBox(height: 8),
                 _buildPeriodAndSystemBar(
                   selectedPeriod: selectedPeriod,
                   systemFilter: systemFilter,
@@ -387,7 +428,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ),
                 const SizedBox(height: 10),
 
-                // 2. Search & Access Point (Broadcast Point) Filter Row
+                // 2. Search & Access Point / Hotspot VLAN Filter Row
                 Row(
                   children: [
                     Expanded(
@@ -395,7 +436,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                       child: TextField(
                         controller: _searchCtrl,
                         decoration: InputDecoration(
-                          hintText: 'بحث: كرت، باقة، ماك...',
+                          hintText: 'بحث: كرت، تسلسلي، فيلان، IP، ماك...',
                           prefixIcon: const Icon(Icons.search, size: 19),
                           suffixIcon: _searchCtrl.text.isNotEmpty
                               ? IconButton(
@@ -406,7 +447,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                                         .read(
                                             reportSearchQueryProvider.notifier)
                                         .state = '';
-                                    setState(() => _pageLimit = 50);
+                                    setState(() => _currentPage = 0);
                                   },
                                 )
                               : null,
@@ -417,7 +458,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         onChanged: (v) {
                           ref.read(reportSearchQueryProvider.notifier).state =
                               v.trim();
-                          setState(() => _pageLimit = 50);
+                          setState(() => _currentPage = 0);
                         },
                       ),
                     ),
@@ -425,12 +466,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     Expanded(
                       flex: 2,
                       child: DropdownButtonFormField<String?>(
-                        value: (apFilter != null && apNames.contains(apFilter))
-                            ? apFilter
-                            : null,
+                        initialValue:
+                            (apFilter != null && apNames.contains(apFilter))
+                                ? apFilter
+                                : null,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'نقطة البث',
+                          labelText: 'الجهاز / الفيلان',
                           isDense: true,
                           contentPadding:
                               EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -438,7 +480,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         items: [
                           const DropdownMenuItem<String?>(
                             value: null,
-                            child: Text('كل نقاط البث',
+                            child: Text('كل الأجهزة / الفيلانات',
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 12)),
                           ),
@@ -453,7 +495,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         ],
                         onChanged: (val) {
                           ref.read(reportApFilterProvider.notifier).state = val;
-                          setState(() => _pageLimit = 50);
+                          setState(() => _currentPage = 0);
                         },
                       ),
                     ),
@@ -461,37 +503,37 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 ),
                 const SizedBox(height: 12),
 
-                // 3. Modern Financial & Usage Summary Cards (2x2 on phone, 4-col on desktop)
+                // 3. Verified Financial & Usage Summary Cards (2x2 on phone, 4-col on desktop)
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final isWide = constraints.maxWidth >= 680;
                     final cards = [
                       _buildStatCard(
-                        'دخل ${_periodTitle(selectedPeriod, customStart, customEnd)}',
-                        '${numFmt.format(periodReport.totalRevenue.round())} ر.ي',
-                        'مبيعات الفترة المؤكدة',
+                        'إجمالي المبلغ',
+                        '${numFmt.format(viewDataset.totalRevenue.round())} ر.ي',
+                        selectedViewMode.labelArabic,
                         Icons.payments_rounded,
                         AppColors.addGreen,
                       ),
                       _buildStatCard(
-                        'السحب / الاستهلاك',
-                        '\u200E${periodReport.formattedTotalGb}\u200F',
-                        'إجمالي البيانات للفترة',
+                        'إجمالي السحب',
+                        '\u200E${MikrotikDateParser.formatDataSize(viewDataset.totalBytes)}\u200F',
+                        _periodTitle(selectedPeriod, customStart, customEnd),
                         Icons.data_usage_rounded,
                         const Color(0xFF0284C7),
                       ),
                       _buildStatCard(
-                        'الكروت المستخدمة',
-                        '${numFmt.format(periodReport.totalCardsUsed)} كرت',
-                        _periodTitle(selectedPeriod, customStart, customEnd),
+                        'عدد الكروت / المستخدمين',
+                        '${numFmt.format(displayedItems.length)} كرت',
+                        'المتصلون الآن: ${numFmt.format(honest.activeUsernames.length)}',
                         Icons.confirmation_number_rounded,
-                        AppColors.primary,
+                        headerTeal,
                       ),
                       _buildStatCard(
-                        'التحصيل المسجل',
-                        '${numFmt.format(honest.payments.totalPayments.round())} ر.ي',
-                        'الدفعات النقدية المستلمة',
-                        Icons.account_balance_wallet_rounded,
+                        'الأجهزة / الفيلانات',
+                        '${numFmt.format(viewDataset.byDevice.length)} جهاز',
+                        'التحصيل: ${numFmt.format(honest.payments.totalPayments.round())} ر.ي',
+                        Icons.cell_tower_rounded,
                         const Color(0xFFD97706),
                       ),
                     ];
@@ -507,6 +549,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                   },
                 ),
                 const SizedBox(height: 12),
+
+                // 3.5 Top Active Device / Hotspot VLAN Highlight + Full Breakdown Table
+                if (viewDataset.byDevice.isNotEmpty) ...[
+                  _buildDevicesVlanReportSection(
+                    byDevice: viewDataset.byDevice,
+                    topDevice: viewDataset.topDevice,
+                    apFilter: apFilter,
+                    headerTeal: headerTeal,
+                    isDark: isDark,
+                    numFmt: numFmt,
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
                 Container(
                   width: double.infinity,
@@ -549,7 +604,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                           onPressed: () {
                             ref.read(reportPeriodProvider.notifier).state =
                                 ReportPeriodFilter.all;
-                            setState(() => _pageLimit = 50);
+                            setState(() => _currentPage = 0);
                           },
                           child: const Text(
                             'عرض الكل',
@@ -566,6 +621,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
 
                 // 4. Compact Stock Overview Strip
                 Container(
+                  width: double.infinity,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
@@ -576,8 +632,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                           isDark ? const Color(0xFF1E293B) : AppColors.border,
                     ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceAround,
+                    spacing: 12,
+                    runSpacing: 6,
                     children: [
                       _buildMiniStockBadge('جاهز بالراوتر',
                           '${honest.stock.unusedCards}', AppColors.addGreen),
@@ -737,7 +795,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                           onTap: () {
                             ref.read(reportApFilterProvider.notifier).state =
                                 isSelected ? null : ap.apName;
-                            setState(() => _pageLimit = 50);
+                            setState(() => _currentPage = 0);
                           },
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
@@ -816,22 +874,42 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                   const SizedBox(height: 14),
                 ],
 
-                // 6. Detailed Cards Used List
+                // 6. Detailed Cards / Sessions Table (Teal Header like reference) or Cards View
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'تفاصيل البطاقات (${displayedItems.length})',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                    Text(
-                      'المرتبة من الأحدث',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: theme.textTheme.bodySmall?.color
-                            ?.withValues(alpha: 0.7),
+                    Expanded(
+                      child: Text(
+                        '${selectedViewMode.labelArabic} (${numFmt.format(displayedItems.length)})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14.5),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      style: ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        padding: WidgetStateProperty.all(
+                          const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                      ),
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: true,
+                          icon: Icon(Icons.table_rows_rounded, size: 15),
+                          label: Text('جدول', style: TextStyle(fontSize: 11)),
+                        ),
+                        ButtonSegment<bool>(
+                          value: false,
+                          icon: Icon(Icons.view_agenda_outlined, size: 15),
+                          label: Text('بطاقات', style: TextStyle(fontSize: 11)),
+                        ),
+                      ],
+                      selected: {_tableViewMode},
+                      onSelectionChanged: (v) =>
+                          setState(() => _tableViewMode = v.first),
                     ),
                   ],
                 ),
@@ -853,7 +931,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                             ),
                             const SizedBox(height: 10),
                             const Text(
-                              'لا توجد كروت مستخدمة في الفترة أو نقطة البث المحددة.',
+                              'لا توجد بيانات مطابقة للفترة أو الفلتر المحدد.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: AppColors.textSecondary),
                             ),
@@ -862,29 +940,73 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                       ),
                     ),
                   )
+                else if (_tableViewMode)
+                  _buildTealReportDataTable(
+                    rows: pageRows,
+                    headerColor: headerTeal,
+                    isDark: isDark,
+                    numFmt: numFmt,
+                  )
                 else
                   ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: visibleCount,
+                    itemCount: pageRows.length,
                     itemBuilder: (context, idx) {
-                      final item = displayedItems[idx];
+                      final item = pageRows[idx];
                       return _buildUsedCardTile(item, isDark);
                     },
                   ),
 
-                if (displayedItems.length > _pageLimit)
+                // Paginated Navigation Footer (50 rows per page)
+                if (displayedItems.length > _pageSize)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
-                    child: Center(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          setState(() => _pageLimit += 50);
-                        },
-                        icon: const Icon(Icons.expand_more),
-                        label: Text(
-                          'عرض المزيد ($_pageLimit من ${displayedItems.length})',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : AppColors.border,
                         ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact),
+                            onPressed: safePage > 0
+                                ? () =>
+                                    setState(() => _currentPage = safePage - 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_right_rounded,
+                                size: 18),
+                            label: const Text('السابق',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                          Text(
+                            '${safePage + 1} / $totalPages  •  (${pageStart + 1}-$pageEnd من ${displayedItems.length})',
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact),
+                            onPressed: safePage < totalPages - 1
+                                ? () =>
+                                    setState(() => _currentPage = safePage + 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_left_rounded,
+                                size: 18),
+                            label: const Text('التالي',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -895,6 +1017,560 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildReportDropdownsBar({
+    required ReportViewMode selectedViewMode,
+    required ReportPeriodFilter selectedPeriod,
+    required DateTime? customStart,
+    required DateTime? customEnd,
+    required Color accentColor,
+  }) {
+    final periodItems = <(ReportPeriodFilter, String)>[
+      (ReportPeriodFilter.today, 'اليوم'),
+      (ReportPeriodFilter.yesterday, 'أمس'),
+      (ReportPeriodFilter.thisWeek, 'هذا الأسبوع'),
+      (ReportPeriodFilter.thisMonth, 'هذا الشهر'),
+      (ReportPeriodFilter.lastMonth, 'الشهر الماضي'),
+      (ReportPeriodFilter.thisYear, 'هذه السنة'),
+      (ReportPeriodFilter.customRange, 'من تاريخ إلى تاريخ'),
+      (ReportPeriodFilter.all, 'الكل'),
+    ];
+    final currentPeriod = periodItems.any((e) => e.$1 == selectedPeriod)
+        ? selectedPeriod
+        : ReportPeriodFilter.customRange;
+
+    return Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<ReportViewMode>(
+            initialValue: selectedViewMode,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'نوع التقرير',
+              prefixIcon: Icon(Icons.assessment_outlined,
+                  size: 16, color: accentColor),
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 30, minHeight: 30),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+            ),
+            items: ReportViewMode.values
+                .map(
+                  (m) => DropdownMenuItem(
+                    value: m,
+                    child: Text(
+                      m.labelArabic,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) {
+              if (val == null) return;
+              ref.read(reportViewModeProvider.notifier).state = val;
+              setState(() => _currentPage = 0);
+              if (val == ReportViewMode.salesPayments) {
+                _tabController.animateTo(1);
+              }
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DropdownButtonFormField<ReportPeriodFilter>(
+            initialValue: currentPeriod,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'الفترة الزمنية',
+              prefixIcon: Icon(Icons.date_range_rounded,
+                  size: 16, color: accentColor),
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 30, minHeight: 30),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+            ),
+            items: periodItems
+                .map(
+                  (e) => DropdownMenuItem(
+                    value: e.$1,
+                    child: Text(
+                      e.$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) async {
+              if (val == null) return;
+              if (val == ReportPeriodFilter.customRange) {
+                final picked = await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 1)),
+                  initialDateRange: (customStart != null && customEnd != null)
+                      ? DateTimeRange(start: customStart, end: customEnd)
+                      : DateTimeRange(
+                          start:
+                              DateTime.now().subtract(const Duration(days: 7)),
+                          end: DateTime.now(),
+                        ),
+                );
+                if (picked != null && mounted) {
+                  ref.read(reportCustomStartProvider.notifier).state =
+                      picked.start;
+                  ref.read(reportCustomEndProvider.notifier).state = picked.end;
+                  ref.read(reportPeriodProvider.notifier).state =
+                      ReportPeriodFilter.customRange;
+                  setState(() => _currentPage = 0);
+                }
+                return;
+              }
+              ref.read(reportPeriodProvider.notifier).state = val;
+              setState(() => _currentPage = 0);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDevicesVlanReportSection({
+    required List<ApUsageBreakdown> byDevice,
+    required ApUsageBreakdown? topDevice,
+    required String? apFilter,
+    required Color headerTeal,
+    required bool isDark,
+    required NumberFormat numFmt,
+  }) {
+    final totalAllCards =
+        byDevice.fold<int>(0, (acc, d) => acc + d.cardsCount);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Top Active Device / Hotspot VLAN Highlight Card
+        if (topDevice != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  headerTeal.withValues(alpha: isDark ? 0.28 : 0.12),
+                  const Color(0xFFD97706)
+                      .withValues(alpha: isDark ? 0.18 : 0.08),
+                ],
+                begin: Alignment.centerRight,
+                end: Alignment.centerLeft,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: headerTeal.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD97706).withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.emoji_events_rounded,
+                      color: Color(0xFFD97706), size: 22),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'أكثر جهاز / فيلان شغال',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        topDevice.apName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${numFmt.format(topDevice.cardsCount)} كرت • ${numFmt.format(topDevice.totalSales.round())} ر.ي',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.addGreen,
+                      ),
+                    ),
+                    Text(
+                      'السحب: ${MikrotikDateParser.formatDataSize(topDevice.totalBytes)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0284C7),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+        // Devices / Hotspot VLANs Summary Table
+        Row(
+          children: [
+            Icon(Icons.lan_rounded, size: 17, color: headerTeal),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'تقرير الأجهزة والفيلانات / الهوتسبوت (${byDevice.length})',
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+            ),
+            if (apFilter != null)
+              TextButton(
+                style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact),
+                onPressed: () {
+                  ref.read(reportApFilterProvider.notifier).state = null;
+                  setState(() => _currentPage = 0);
+                },
+                child: const Text('إلغاء الفلتر',
+                    style: TextStyle(fontSize: 11.5)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF0F172A) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color:
+                    isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowColor: WidgetStateProperty.all(headerTeal),
+                headingRowHeight: 40,
+                dataRowMinHeight: 38,
+                dataRowMaxHeight: 44,
+                columnSpacing: 18,
+                horizontalMargin: 12,
+                columns: const [
+                  DataColumn(
+                    label: Text('الجهاز / الفيلان (Hotspot)',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12)),
+                  ),
+                  DataColumn(
+                    label: Text('الكروت المسجلة',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12)),
+                  ),
+                  DataColumn(
+                    label: Text('السحب (MB / GB)',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12)),
+                  ),
+                  DataColumn(
+                    label: Text('إجمالي المبلغ',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12)),
+                  ),
+                  DataColumn(
+                    label: Text('الحصة',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12)),
+                  ),
+                ],
+                rows: List.generate(byDevice.length, (i) {
+                  final d = byDevice[i];
+                  final pct = totalAllCards > 0
+                      ? ((d.cardsCount / totalAllCards) * 100)
+                          .toStringAsFixed(1)
+                      : '0.0';
+                  final selected = apFilter == d.apName;
+                  return DataRow(
+                    selected: selected,
+                    onSelectChanged: (_) {
+                      ref.read(reportApFilterProvider.notifier).state =
+                          selected ? null : d.apName;
+                      setState(() => _currentPage = 0);
+                    },
+                    color: WidgetStateProperty.all(
+                      selected
+                          ? headerTeal.withValues(alpha: 0.14)
+                          : (i.isOdd
+                              ? (isDark
+                                  ? const Color(0xFF1E293B)
+                                      .withValues(alpha: 0.45)
+                                  : const Color(0xFFF8FAFC))
+                              : null),
+                    ),
+                    cells: [
+                      DataCell(Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (i == 0 && d.apName != 'غير محدد')
+                            const Padding(
+                              padding: EdgeInsetsDirectional.only(end: 4),
+                              child: Icon(Icons.star_rounded,
+                                  size: 14, color: Color(0xFFD97706)),
+                            ),
+                          Text(d.apName,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      )),
+                      DataCell(Text('${numFmt.format(d.cardsCount)} كرت',
+                          style: const TextStyle(fontSize: 12))),
+                      DataCell(Text(
+                          MikrotikDateParser.formatDataSize(d.totalBytes),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0284C7)))),
+                      DataCell(Text(
+                          '${numFmt.format(d.totalSales.round())} ر.ي',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.addGreen))),
+                      DataCell(Text('$pct%',
+                          style: const TextStyle(fontSize: 11.5))),
+                    ],
+                  );
+                }),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Rich Teal-Header Data Table matching the reference screenshot with all 11
+  /// operator columns (username, serial, VLAN/Hotspot, profile, price, uptime,
+  /// remaining time, download+upload, first login date/time, IP, MAC).
+  Widget _buildTealReportDataTable({
+    required List<CardUsageReportItem> rows,
+    required Color headerColor,
+    required bool isDark,
+    required NumberFormat numFmt,
+  }) {
+    final dateFmt = DateFormat('yyyy/MM/dd HH:mm');
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0F172A) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowColor: WidgetStateProperty.all(headerColor),
+            headingRowHeight: 42,
+            dataRowMinHeight: 40,
+            dataRowMaxHeight: 46,
+            columnSpacing: 16,
+            horizontalMargin: 12,
+            columns: const [
+              DataColumn(
+                  label: Text('اسم المستخدم',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('الرقم التسلسلي',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('الجهاز / الفيلان',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('البروفايل',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('السعر',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('الوقت المستخدم',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('الوقت المتبقي',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('التحميل + الرفع',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('أول تسجيل دخول',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('الآيبي (IP)',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+              DataColumn(
+                  label: Text('الماك (MAC)',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12))),
+            ],
+            rows: List.generate(rows.length, (i) {
+              final r = rows[i];
+              final usedDateStr = r.usedAt.millisecondsSinceEpoch > 0
+                  ? dateFmt.format(r.usedAt)
+                  : '-';
+              return DataRow(
+                color: WidgetStateProperty.all(
+                  i.isOdd
+                      ? (isDark
+                          ? const Color(0xFF1E293B).withValues(alpha: 0.45)
+                          : const Color(0xFFF8FAFC))
+                      : null,
+                ),
+                cells: [
+                  DataCell(Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: r.isCurrentlyActive
+                              ? AppColors.addGreen
+                              : (r.isExpired
+                                  ? AppColors.danger
+                                  : AppColors.textSecondary),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        r.cardName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  )),
+                  DataCell(Text(r.serialNumber ?? '-',
+                      style: const TextStyle(
+                          fontSize: 11.5, fontFamily: 'monospace'))),
+                  DataCell(Text(r.apName,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600))),
+                  DataCell(Text(r.profile,
+                      style: const TextStyle(fontSize: 12))),
+                  DataCell(Text('${numFmt.format(r.price.round())} ر.ي',
+                      style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.addGreen))),
+                  DataCell(Text(
+                      r.uptimeText?.isNotEmpty == true
+                          ? r.uptimeText!
+                          : '00:00:00',
+                      style: const TextStyle(
+                          fontSize: 12, fontFamily: 'monospace'))),
+                  DataCell(Text(r.remainingTimeText ?? 'غير محدد',
+                      style: const TextStyle(
+                          fontSize: 12, fontFamily: 'monospace'))),
+                  DataCell(Text(
+                      MikrotikDateParser.formatDataSize(r.totalBytes),
+                      style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0284C7)))),
+                  DataCell(Text(usedDateStr,
+                      style: const TextStyle(
+                          fontSize: 11.5, fontFamily: 'monospace'))),
+                  DataCell(Text(r.userIp ?? '-',
+                      style: const TextStyle(
+                          fontSize: 11.5, fontFamily: 'monospace'))),
+                  DataCell(Text(r.userMac ?? '-',
+                      style: const TextStyle(
+                          fontSize: 11.5, fontFamily: 'monospace'))),
+                ],
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 
@@ -923,7 +1599,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 onTap: () {
                   ref.read(reportSystemFilterProvider.notifier).state =
                       'usermanager';
-                  setState(() => _pageLimit = 50);
+                  setState(() => _currentPage = 0);
                 },
               ),
               const SizedBox(width: 6),
@@ -933,7 +1609,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 onTap: () {
                   ref.read(reportSystemFilterProvider.notifier).state =
                       'hotspot';
-                  setState(() => _pageLimit = 50);
+                  setState(() => _currentPage = 0);
                 },
               ),
               const SizedBox(width: 6),
@@ -942,7 +1618,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                 selected: systemFilter == 'all',
                 onTap: () {
                   ref.read(reportSystemFilterProvider.notifier).state = 'all';
-                  setState(() => _pageLimit = 50);
+                  setState(() => _currentPage = 0);
                 },
               ),
             ],
@@ -1015,7 +1691,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                     ref.read(reportCustomStartProvider.notifier).state = picked;
                     ref.read(reportPeriodProvider.notifier).state =
                         ReportPeriodFilter.customDay;
-                    setState(() => _pageLimit = 50);
+                    setState(() => _currentPage = 0);
                   }
                 },
               ),
@@ -1074,7 +1750,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                         range.end;
                     ref.read(reportPeriodProvider.notifier).state =
                         ReportPeriodFilter.customRange;
-                    setState(() => _pageLimit = 50);
+                    setState(() => _currentPage = 0);
                   }
                 },
               ),
@@ -1139,7 +1815,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
       onSelected: (v) {
         if (v) {
           ref.read(reportPeriodProvider.notifier).state = value;
-          setState(() => _pageLimit = 50);
+          setState(() => _currentPage = 0);
         }
       },
       visualDensity: VisualDensity.compact,

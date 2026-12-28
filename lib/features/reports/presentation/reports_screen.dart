@@ -364,18 +364,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
         final syncMeta = ref.watch(reportsSyncMetaProvider);
         final brandPreset = ref.watch(brandPresetProvider);
 
-        // Compute unfiltered list for this period to discover all available AP / VLAN names in dropdown
-        final allForPeriod = ReportsRepository.buildPeriodUsageReport(
-          observations: honest.allObservations,
-          profilePrices: honest.profilePrices,
-          activeUsernames: honest.activeUsernames,
-          period: selectedPeriod,
-          customStart: customStart,
-          customEnd: customEnd,
-          systemFilter: systemFilter,
-          apFilter: null,
-        );
-
         final viewDataset = ReportsRepository.buildViewDataset(
           honest: honest,
           periodReport: periodReport,
@@ -385,10 +373,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
           searchQuery: searchQuery,
         );
 
+        // Lightweight AP / Hotspot VLAN name discovery (no duplicate O(N) report pass)
         final apNames = {
-          ...allForPeriod.byAccessPoint.map((a) => a.apName),
+          for (final o in honest.allObservations)
+            if (o.apName != null && o.apName!.trim().isNotEmpty)
+              o.apName!.trim(),
+          for (final s in honest.allSubscribers)
+            if (s.apName != null && s.apName!.trim().isNotEmpty)
+              s.apName!.trim(),
           ...viewDataset.byDevice.map((d) => d.apName),
-        }.toList();
+        }.toList()
+          ..sort();
 
         final profileTotals =
             <String, ({int count, double sales, int bytes})>{};
@@ -824,128 +819,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen>
                   const SizedBox(height: 14),
                 ],
 
-                // 5. Breakdown by Broadcast Point (نقاط البث)
-                if (allForPeriod.byAccessPoint.isNotEmpty) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.cell_tower_rounded,
-                              size: 18, color: AppColors.primary),
-                          const SizedBox(width: 6),
-                          Text(
-                            'تقرير نقاط البث (${allForPeriod.byAccessPoint.length})',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 14),
-                          ),
-                        ],
-                      ),
-                      if (apFilter != null)
-                        TextButton(
-                          onPressed: () {
-                            ref.read(reportApFilterProvider.notifier).state =
-                                null;
-                          },
-                          child: const Text('إظهار الكل',
-                              style: TextStyle(fontSize: 12)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: 92,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: allForPeriod.byAccessPoint.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (context, idx) {
-                        final ap = allForPeriod.byAccessPoint[idx];
-                        final isSelected = apFilter == ap.apName;
-                        return InkWell(
-                          onTap: () {
-                            ref.read(reportApFilterProvider.notifier).state =
-                                isSelected ? null : ap.apName;
-                            setState(() => _currentPage = 0);
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            width: 165,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? AppColors.primary.withValues(alpha: 0.12)
-                                  : (isDark
-                                      ? const Color(0xFF0F172A)
-                                      : Colors.white),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSelected
-                                    ? AppColors.primary
-                                    : (isDark
-                                        ? const Color(0xFF334155)
-                                        : AppColors.border),
-                                width: isSelected ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.wifi_tethering,
-                                      size: 14,
-                                      color: isSelected
-                                          ? AppColors.primary
-                                          : AppColors.textSecondary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        ap.apName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  '${ap.cardsCount} كرت • ${ap.totalSales.toStringAsFixed(0)} ر.ي',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.addGreen,
-                                  ),
-                                ),
-                                Text(
-                                  'بيانات مسجلة: ${ap.formattedGb}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    color: Color(0xFF0284C7),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-
-                // 6. Detailed Cards / Sessions Table (Teal Header like reference) or Cards View
+                // 5. Detailed Cards / Sessions Table (Teal Header like reference) or Cards View
                 Row(
                   children: [
                     Expanded(

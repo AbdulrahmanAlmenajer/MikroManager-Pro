@@ -8,8 +8,6 @@ import '../network/demo_routeros_adapter.dart';
 import '../network/routeros_adapter.dart';
 import '../network/routeros_exceptions.dart';
 import '../security/secure_storage_service.dart';
-import '../../features/dashboard/domain/dashboard_notifier.dart';
-import '../../features/reports/domain/reports_notifier.dart';
 import '../../features/routers/domain/routers_notifier.dart';
 import '../../features/routers/data/routers_repository.dart';
 import 'router_session.dart';
@@ -277,9 +275,9 @@ class SessionController extends StateNotifier<SessionState> {
             .selectActiveRouter(active);
       }
 
-      // Reset cached report & dashboard KPIs so fresh router data is fetched cleanly
-      _ref.invalidate(honestReportProvider);
-      _ref.invalidate(dashboardKpiProvider);
+      // Note: honestReportProvider & dashboardKpiProvider both watch
+      // sessionControllerProvider, so updating `state` above automatically
+      // rebuilds them with the new session without any circular invalidation.
 
       return true;
     } on RouterOsException catch (e) {

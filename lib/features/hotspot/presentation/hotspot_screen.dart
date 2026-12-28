@@ -19,7 +19,7 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -48,10 +48,6 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
             Tab(
               icon: const Icon(Icons.badge_outlined, size: 20),
               text: 'الكروت (${state.users.length})',
-            ),
-            Tab(
-              icon: const Icon(Icons.people_alt_outlined, size: 20),
-              text: 'المتصلون (${state.activeUsers.length})',
             ),
             Tab(
               icon: const Icon(Icons.tune_outlined, size: 20),
@@ -123,7 +119,6 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
                         controller: _tabController,
                         children: [
                           _buildUsersTab(state),
-                          _buildActiveUsersTab(state),
                           _buildProfilesTab(state),
                           _buildIpBindingsTab(state),
                         ],
@@ -162,194 +157,6 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildActiveUsersTab(HotspotState state) {
-    final filtered = state.activeUsers.where((u) {
-      final user = u['user']?.toString().toLowerCase() ?? '';
-      final address = u['address']?.toString().toLowerCase() ?? '';
-      final mac = u['mac-address']?.toString().toLowerCase() ?? '';
-      final server = u['server']?.toString().toLowerCase() ?? '';
-      return user.contains(_searchQuery) ||
-          address.contains(_searchQuery) ||
-          mac.contains(_searchQuery) ||
-          server.contains(_searchQuery);
-    }).toList();
-
-    if (filtered.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.people_outline,
-                size: 64,
-                color: AppColors.textSecondary.withValues(alpha: 0.5)),
-            const SizedBox(height: 12),
-            Text('لا يوجد متصلون نشطون حالياً',
-                style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface)),
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: () =>
-          ref.read(hotspotControllerProvider.notifier).refreshAll(),
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 88),
-        itemCount: filtered.length,
-        itemBuilder: (context, index) {
-          final item = filtered[index];
-          final id = item['.id']?.toString() ?? '';
-          final username = item['user']?.toString() ?? 'غير معروف';
-          final server = (item['server']?.toString().trim().isNotEmpty == true)
-              ? item['server'].toString().trim()
-              : 'hotspot';
-          final ip = item['address']?.toString() ?? '-';
-          final mac = item['mac-address']?.toString() ?? '-';
-          final uptime = item['uptime']?.toString() ?? '-';
-          final timeLeft = item['session-time-left']?.toString();
-          final bytesIn = _formatBytes(item['bytes-in']);
-          final bytesOut = _formatBytes(item['bytes-out']);
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const CircleAvatar(
-                        backgroundColor: AppColors.success,
-                        radius: 18,
-                        child:
-                            Icon(Icons.person, color: Colors.white, size: 20),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    username,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15.5,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primary
-                                        .withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: AppColors.primary
-                                          .withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.lan_outlined,
-                                          size: 12, color: AppColors.primary),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        server,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppColors.primary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 2,
-                              children: [
-                                Text(
-                                  'IP: $ip',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontFamily: 'monospace',
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                Text(
-                                  'MAC: $mac',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontFamily: 'monospace',
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.danger,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 7),
-                          minimumSize: const Size(0, 34),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                        ),
-                        onPressed: () => _confirmKick(context, id, username),
-                        icon: const Icon(Icons.power_settings_new, size: 15),
-                        label: const Text('فصل',
-                            style: TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 16),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      _buildMiniInfo(Icons.timer_outlined, 'المستخدم', uptime),
-                      if (timeLeft != null && timeLeft.isNotEmpty)
-                        _buildMiniInfo(
-                            Icons.hourglass_bottom_rounded, 'المتبقي', timeLeft),
-                      _buildMiniInfo(Icons.arrow_downward, 'تنزيل', bytesOut),
-                      _buildMiniInfo(Icons.arrow_upward, 'رفع', bytesIn),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -577,18 +384,6 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
     );
   }
 
-  Widget _buildMiniInfo(IconData icon, String title, String val) {
-    return Row(
-      children: [
-        Icon(icon, size: 14, color: AppColors.textSecondary),
-        const SizedBox(width: 4),
-        Text('$title: $val',
-            style:
-                const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-      ],
-    );
-  }
-
   String _formatBytes(dynamic bytes) {
     final b = int.tryParse(bytes?.toString() ?? '0') ?? 0;
     if (b < 1024) {
@@ -601,31 +396,6 @@ class _HotspotScreenState extends ConsumerState<HotspotScreen>
       return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
     }
     return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
-
-  void _confirmKick(BuildContext context, String id, String username) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تأكيد قطع الاتصال (Kick)'),
-        content:
-            Text('هل أنت متأكد من رغبتك في فصل المشترك "$username" فوراً؟'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () async {
-              await ref
-                  .read(hotspotControllerProvider.notifier)
-                  .kickUser(id, username);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('فصل الاتصال الآن'),
-          ),
-        ],
-      ),
-    );
   }
 
   void _confirmDeleteUser(BuildContext context, String id, String username) {

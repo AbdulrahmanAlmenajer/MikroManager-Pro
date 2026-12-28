@@ -68,7 +68,6 @@ enum ReportViewMode {
   usedCards('الكروت المستخدمة'),
   allRouterCards('جميع الكروت (الراوتر)'),
   expiredCards('الكروت المنتهية'),
-  activeSessions('الجلسات النشطة (Active)'),
   devicesVlan('تقارير الأجهزة / الفيلانات'),
   salesPayments('المبيعات والتحصيل');
 
@@ -1241,13 +1240,6 @@ class ReportsRepository {
       case ReportViewMode.expiredCards:
         rows = honest.allSubscribers
             .where((s) => s.isExpired || s.isDisabled)
-            .map(fromSubscriber)
-            .where(matchesFilters)
-            .toList();
-        break;
-      case ReportViewMode.activeSessions:
-        rows = honest.allSubscribers
-            .where((s) => s.isActive)
             .map(fromSubscriber)
             .where(matchesFilters)
             .toList();

@@ -112,20 +112,43 @@ class DashboardScreen extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 2),
                       child: Row(
                         children: [
-                          Text(
-                            'الخدمات',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 17,
-                              color: theme.colorScheme.onSurface,
+                          Expanded(
+                            child: Text(
+                              'الخدمات',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: theme.colorScheme.onSurface,
+                              ),
                             ),
                           ),
-                          const Spacer(),
                           TextButton.icon(
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2),
+                                  horizontal: 6, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => context.push('/active-users'),
+                            icon: const Icon(Icons.wifi_tethering_rounded,
+                                size: 15, color: AppColors.addGreen),
+                            label: const Text('الأكتف',
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.addGreen)),
+                          ),
+                          const SizedBox(width: 4),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                             onPressed: () {
                               if (session != null && !session.canPrintVouchers) {
@@ -136,10 +159,10 @@ class DashboardScreen extends ConsumerWidget {
                               context.push(
                                   '/vouchers/generate?isUserManager=true');
                             },
-                            icon: const Icon(Icons.print_rounded, size: 16),
+                            icon: const Icon(Icons.print_rounded, size: 15),
                             label: const Text('طباعة كروت',
                                 style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.bold)),
                           ),
                         ],
@@ -649,10 +672,14 @@ class DashboardScreen extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: _glassPill(
-                  icon: Icons.people_alt_rounded,
-                  label: 'المستخدمون النشطون',
-                  value: '${dashState.activeUsersCount}',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(11),
+                  onTap: () => context.push('/active-users'),
+                  child: _glassPill(
+                    icon: Icons.people_alt_rounded,
+                    label: 'المستخدمون النشطون',
+                    value: '${dashState.activeUsersCount}',
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -998,7 +1025,7 @@ class DashboardScreen extends ConsumerWidget {
         },
       ),
       _ServiceTileData(
-        title: 'الأكتف والأكسسات',
+        title: 'نقاط البث والأكسسات',
         icon: Icons.cell_tower_rounded,
         color: const Color(0xFFD97706),
         onTap: () => context.push('/access-points'),

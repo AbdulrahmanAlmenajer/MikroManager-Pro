@@ -176,18 +176,6 @@ class UsermanHubScreen extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          backgroundColor: Colors.white.withValues(alpha: 0.16),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                        ),
-                        onPressed: () => context.push('/userman?tab=2'),
-                        child: const Text('الجلسات',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
                     ],
                   ),
                 ),

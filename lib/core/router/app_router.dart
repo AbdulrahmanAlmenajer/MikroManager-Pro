@@ -14,6 +14,7 @@ import '../../features/subscribers/presentation/subscribers_screen.dart';
 import '../../features/subscribers/presentation/card_inquiry_screen.dart';
 import '../../features/vouchers/presentation/pdf_archive_screen.dart';
 import '../../features/hotspot/presentation/hotspot_screen.dart';
+import '../../features/hotspot/presentation/active_users_screen.dart';
 import '../../features/vouchers/presentation/voucher_generator_screen.dart';
 import '../../features/vouchers/presentation/print_preview_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
@@ -117,6 +118,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/hotspot',
         builder: (context, state) => const HotspotScreen(),
+      ),
+      GoRoute(
+        path: '/active-users',
+        builder: (context, state) => const ActiveUsersScreen(),
       ),
       GoRoute(
         path: '/card-inquiry',

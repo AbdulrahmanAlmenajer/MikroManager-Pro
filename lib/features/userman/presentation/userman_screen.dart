@@ -34,9 +34,9 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 5,
+      length: 4,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 4),
+      initialIndex: widget.initialTab.clamp(0, 3),
     );
     _tabController.addListener(() {
       if (mounted) setState(() {});
@@ -73,10 +73,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
             Tab(
               icon: const Icon(Icons.folder_special_outlined, size: 20),
               text: 'الباقات (${state.parsedProfiles.length})',
-            ),
-            Tab(
-              icon: const Icon(Icons.flash_on_outlined, size: 20),
-              text: 'الجلسات (${state.sessions.length})',
             ),
             const Tab(
               icon: Icon(Icons.print_outlined, size: 20),
@@ -180,8 +176,8 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                           ],
                         ),
                       ),
-                    // Search & Filters bar (only on Users, Profiles, Sessions tabs)
-                    if (_tabController.index <= 2)
+                    // Search & Filters bar (only on Users & Profiles tabs)
+                    if (_tabController.index <= 1)
                       Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Row(
@@ -257,7 +253,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                         children: [
                           _buildUsersTab(state),
                           _buildProfilesTab(state),
-                          _buildSessionsTab(state),
                           _buildPrintAndDesignTab(context),
                           _buildReportsTab(context),
                         ],
@@ -1254,151 +1249,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
     );
   }
 
-  Widget _buildSessionsTab(UsermanState state) {
-    final filtered = state.sessions.where((s) {
-      final user = (s['user'] ?? s['username'] ?? '').toString().toLowerCase();
-      final ip =
-          (s['user-ip'] ?? s['nas-ip-address'] ?? '').toString().toLowerCase();
-      final mac = (s['calling-station-id'] ?? '').toString().toLowerCase();
-      final vlan = (s['nas-port-id'] ?? s['server'] ?? '')
-          .toString()
-          .toLowerCase();
-      return user.contains(_searchQuery) ||
-          ip.contains(_searchQuery) ||
-          mac.contains(_searchQuery) ||
-          vlan.contains(_searchQuery);
-    }).toList();
-
-    if (filtered.isEmpty) {
-      final isSearching = _searchQuery.isNotEmpty;
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              isSearching
-                  ? Icons.search_off_outlined
-                  : Icons.flash_off_outlined,
-              size: 64,
-              color: AppColors.textSecondary.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              isSearching
-                  ? 'لا توجد جلسات حية مطابقة لبحثك "$_searchQuery"'
-                  : 'لا توجد جلسات نشطة حالياً في User Manager',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-            if (isSearching) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _searchCtrl.clear();
-                    _searchQuery = '';
-                  });
-                },
-                icon: const Icon(Icons.clear),
-                label: const Text('مسح البحث'),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: () =>
-          ref.read(usermanControllerProvider.notifier).refreshAll(),
-      child: ListView.builder(
-        padding: const EdgeInsets.all(14),
-        itemCount: filtered.length,
-        itemBuilder: (context, index) {
-          final session = filtered[index];
-          final id = session['.id']?.toString() ?? '';
-          final username =
-              (session['user'] ?? session['username'] ?? 'مجهول').toString();
-          final ip = (session['user-ip'] ?? session['user-address'] ?? '-')
-              .toString();
-          final mac = (session['calling-station-id'] ?? '-').toString();
-          final vlan = (session['nas-port-id'] ?? session['server'] ?? '')
-              .toString()
-              .trim();
-          final uptime = (session['uptime'] ?? '-').toString();
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: AppColors.success,
-                radius: 18,
-                child: Icon(Icons.flash_on, color: Colors.white, size: 20),
-              ),
-              title: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      username,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ),
-                  if (vlan.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        vlan,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              subtitle: Text(
-                'IP: $ip  |  MAC: $mac\nالمدة: $uptime',
-                style: const TextStyle(
-                      fontSize: 12, color: AppColors.textSecondary)),
-              trailing: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.danger,
-                  foregroundColor: Colors.white,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: () => _confirmKickSession(context, id, username),
-                child: const Text('إنهاء الجلسة',
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   void _confirmDeleteUser(BuildContext context, String id, String username) {
     showDialog(
       context: context,
@@ -1418,30 +1268,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
               if (ctx.mounted) Navigator.pop(ctx);
             },
             child: const Text('حذف المشترك'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmKickSession(BuildContext context, String id, String username) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تأكيد إنهاء الجلسة'),
-        content: Text('هل أنت متأكد من قطع الجلسة الحية للمشترك "$username"؟'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () async {
-              await ref
-                  .read(usermanControllerProvider.notifier)
-                  .kickSession(id, username);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('إنهاء الجلسة الآن'),
           ),
         ],
       ),

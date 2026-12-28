@@ -6,6 +6,7 @@ import 'package:mikro_manager_pro/core/database/app_database.dart';
 import 'package:mikro_manager_pro/core/database/database_provider.dart';
 import 'package:mikro_manager_pro/core/utils/mikrotik_date_parser.dart';
 import 'package:mikro_manager_pro/core/widgets/operation_progress_overlay.dart';
+import 'package:mikro_manager_pro/features/hotspot/presentation/active_users_screen.dart';
 import 'package:mikro_manager_pro/features/reports/data/reports_repository.dart';
 import 'package:mikro_manager_pro/features/reports/domain/reports_notifier.dart';
 import 'package:mikro_manager_pro/features/reports/presentation/reports_screen.dart';
@@ -170,16 +171,7 @@ void main() {
       expect(allView.rows.first.serialNumber, 'SN-0001');
       expect(allView.rows.first.remainingTimeText, '11:30:00');
 
-      // 2. Active sessions only
-      final activeView = ReportsRepository.buildViewDataset(
-        honest: honest,
-        periodReport: emptyPeriod,
-        viewMode: ReportViewMode.activeSessions,
-      );
-      expect(activeView.rows.length, 2);
-      expect(activeView.totalRevenue, 700.0);
-
-      // 3. Expired cards only
+      // 2. Expired cards only
       final expiredView = ReportsRepository.buildViewDataset(
         honest: honest,
         periodReport: emptyPeriod,
@@ -332,6 +324,23 @@ void main() {
         expect(find.text('88220011'), findsOneWidget);
         expect(find.text('SN-0099'), findsOneWidget);
         expect(find.text('vlan10-north'), findsWidgets);
+        expect(tester.takeException(), isNull);
+
+        // Verify dedicated ActiveUsersScreen renders cleanly without overflow
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: const MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: ActiveUsersScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.textContaining('المتصلون النشطون'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

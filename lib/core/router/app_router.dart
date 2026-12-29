@@ -10,7 +10,6 @@ import '../../features/auth/presentation/router_login_screen.dart';
 import '../../features/dashboard/domain/dashboard_notifier.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/dashboard/presentation/interfaces_traffic_screen.dart';
-import '../../features/subscribers/presentation/subscribers_screen.dart';
 import '../../features/subscribers/presentation/card_inquiry_screen.dart';
 import '../../features/vouchers/presentation/pdf_archive_screen.dart';
 import '../../features/hotspot/presentation/hotspot_screen.dart';
@@ -110,10 +109,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             initialProfile: profile,
           );
         },
-      ),
-      GoRoute(
-        path: '/subscribers',
-        builder: (context, state) => const SubscribersScreen(),
       ),
       GoRoute(
         path: '/hotspot',
@@ -411,20 +406,13 @@ class _MainShellNavigationState extends ConsumerState<MainShellNavigation> {
                               Expanded(
                                 child: _quickShortcutTile(
                                   context: context,
-                                  icon: Icons.palette_rounded,
-                                  label: 'تصاميم الكروت',
-                                  color: const Color(0xFF059669),
+                                  icon: Icons.cleaning_services_rounded,
+                                  label: 'حذف المنتهية',
+                                  color: const Color(0xFFDC2626),
                                   isDark: isDark,
                                   onTap: () {
                                     _closeQuickMenu();
-                                    if (session != null &&
-                                        !session.canPrintVouchers) {
-                                      _showDenied(context,
-                                          RouterActionPermission.printCards);
-                                      return;
-                                    }
-                                    context.push(
-                                        '/vouchers/generate?isUserManager=true');
+                                    context.push('/userman/cleanup');
                                   },
                                 ),
                               ),

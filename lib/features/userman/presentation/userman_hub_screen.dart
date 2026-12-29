@@ -24,19 +24,6 @@ class UsermanHubScreen extends ConsumerWidget {
 
     final items = <_HubTile>[
       _HubTile(
-        title: 'إضافة كروت',
-        subtitle: 'توليد دفعة وطباعة',
-        icon: Icons.add_card_rounded,
-        color: brandPreset.primary,
-        onTap: () {
-          if (_blockIfDenied(
-              context, session, RouterActionPermission.addCards)) {
-            return;
-          }
-          context.push('/vouchers/generate?isUserManager=true');
-        },
-      ),
-      _HubTile(
         title: 'إدارة الكروت',
         subtitle: 'بحث وتصفية وحذف',
         icon: Icons.credit_card_rounded,
@@ -90,20 +77,6 @@ class UsermanHubScreen extends ConsumerWidget {
         icon: Icons.picture_as_pdf_rounded,
         color: const Color(0xFF7C3AED),
         onTap: () => context.push('/pdf-archive'),
-      ),
-      _HubTile(
-        title: 'فحص كرت',
-        subtitle: 'استعلام وتشخيص سريع',
-        icon: Icons.qr_code_scanner_rounded,
-        color: const Color(0xFF2563EB),
-        onTap: () => _showQuickCardLookupDialog(context),
-      ),
-      _HubTile(
-        title: 'النسخ الاحتياطية',
-        subtitle: 'حفظ واستعادة البيانات',
-        icon: Icons.backup_rounded,
-        color: const Color(0xFFCA8A04),
-        onTap: () => context.push('/backup'),
       ),
     ];
 
@@ -333,46 +306,6 @@ class UsermanHubScreen extends ConsumerWidget {
       return true;
     }
     return false;
-  }
-
-  Future<void> _showQuickCardLookupDialog(BuildContext context) async {
-    final ctrl = TextEditingController();
-    final submitted = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.qr_code_scanner_rounded, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('فحص كرت سريع'),
-          ],
-        ),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'رقم الكرت / اسم المستخدم',
-            hintText: 'مثال: 75481920',
-            prefixIcon: Icon(Icons.search),
-          ),
-          onSubmitted: (val) => Navigator.pop(ctx, val.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('فحص الآن'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (submitted != null && submitted.isNotEmpty && context.mounted) {
-      context.push('/card-inquiry?card=${Uri.encodeComponent(submitted)}');
-    }
   }
 
   Future<void> _showSingleCardDialog(

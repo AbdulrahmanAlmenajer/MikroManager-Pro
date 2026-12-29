@@ -128,42 +128,18 @@ class DashboardScreen extends ConsumerWidget {
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
+                                  horizontal: 8, vertical: 4),
                               minimumSize: Size.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                             onPressed: () => context.push('/active-users'),
                             icon: const Icon(Icons.wifi_tethering_rounded,
-                                size: 15, color: AppColors.addGreen),
-                            label: const Text('الأكتف',
+                                size: 16, color: AppColors.addGreen),
+                            label: const Text('الأكتف (المتصلون)',
                                 style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: AppColors.addGreen)),
-                          ),
-                          const SizedBox(width: 4),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () {
-                              if (session != null && !session.canPrintVouchers) {
-                                _showDenied(context,
-                                    RouterActionPermission.printCards);
-                                return;
-                              }
-                              context.push(
-                                  '/vouchers/generate?isUserManager=true');
-                            },
-                            icon: const Icon(Icons.print_rounded, size: 15),
-                            label: const Text('طباعة كروت',
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.bold)),
                           ),
                         ],
                       ),
@@ -1013,8 +989,8 @@ class DashboardScreen extends ConsumerWidget {
         onTap: () => context.push('/interfaces'),
       ),
       _ServiceTileData(
-        title: 'تصاميم الكروت',
-        icon: Icons.palette_rounded,
+        title: 'طباعة وتصميم الكروت',
+        icon: Icons.print_rounded,
         color: const Color(0xFF059669),
         onTap: () {
           if (session != null && !session.canPrintVouchers) {

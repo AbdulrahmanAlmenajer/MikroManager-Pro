@@ -34,9 +34,9 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 4,
+      length: 2,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 3),
+      initialIndex: widget.initialTab.clamp(0, 1),
     );
     _tabController.addListener(() {
       if (mounted) setState(() {});
@@ -74,14 +74,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
               icon: const Icon(Icons.folder_special_outlined, size: 20),
               text: 'الباقات (${state.parsedProfiles.length})',
             ),
-            const Tab(
-              icon: Icon(Icons.print_outlined, size: 20),
-              text: 'الطباعة والتصميم',
-            ),
-            const Tab(
-              icon: Icon(Icons.analytics_outlined, size: 20),
-              text: 'التقارير',
-            ),
           ],
         ),
         actions: [
@@ -107,27 +99,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                 _showAddUserDialog(context, state.profiles);
               },
             ),
-          IconButton(
-            icon: const Icon(Icons.print_outlined),
-            tooltip: 'توليد وطباعة كروت User Manager',
-            onPressed: () {
-              final session = ref.read(sessionControllerProvider).session;
-              if (session != null && !session.canPrintVouchers) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      RouterSession.deniedMessageFor(
-                          RouterActionPermission.printCards),
-                    ),
-                    backgroundColor: AppColors.danger,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-                return;
-              }
-              context.push('/vouchers/generate?isUserManager=true');
-            },
-          ),
           IconButton(
             icon: const Icon(Icons.health_and_safety_outlined),
             tooltip: 'فاحص صحة User Manager',
@@ -253,8 +224,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
                         children: [
                           _buildUsersTab(state),
                           _buildProfilesTab(state),
-                          _buildPrintAndDesignTab(context),
-                          _buildReportsTab(context),
                         ],
                       ),
                     ),
@@ -291,94 +260,6 @@ class _UsermanScreenState extends ConsumerState<UsermanScreen>
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildPrintAndDesignTab(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _buildUmOperationCard(
-          context,
-          icon: Icons.add_card_rounded,
-          title: 'توليد وطباعة كروت اليوزر منجر',
-          subtitle: 'اختيار الباقة والكمية والسعر وإنشاء دفعة جديدة',
-          color: AppColors.cyanAccent,
-          onTap: () =>
-              context.push('/vouchers/generate?isUserManager=true'),
-        ),
-        _buildUmOperationCard(
-          context,
-          icon: Icons.palette_rounded,
-          title: 'مصمم وقوالب الكروت',
-          subtitle: 'تحكم بالمقاس والألوان والخطوط والحقول والمعاينة المباشرة',
-          color: const Color(0xFF8B5CF6),
-          onTap: () => context.push('/templates'),
-        ),
-        _buildUmOperationCard(
-          context,
-          icon: Icons.archive_rounded,
-          title: 'أرشيف PDF',
-          subtitle: 'إعادة فتح ومشاركة وطباعة دفعات الكروت السابقة',
-          color: AppColors.danger,
-          onTap: () => context.push('/pdf-archive'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildReportsTab(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _buildUmOperationCard(
-          context,
-          icon: Icons.analytics_rounded,
-          title: 'تفاصيل استهلاك اليوزر منجر',
-          subtitle: 'التاريخ والوقت والمدة والتنزيل والرفع ونقطة البث لكل كرت',
-          color: const Color(0xFF0284C7),
-          onTap: () => context.push('/reports'),
-        ),
-        _buildUmOperationCard(
-          context,
-          icon: Icons.manage_search_rounded,
-          title: 'فحص وتشخيص الكروت',
-          subtitle: 'حالة الكرت وانتهاء الصلاحية واستهلاكه وأقفال الماك',
-          color: AppColors.success,
-          onTap: () => context.push('/card-inquiry'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUmOperationCard(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha: 0.14),
-          foregroundColor: color,
-          child: Icon(icon),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(subtitle),
-        ),
-        trailing: const Icon(Icons.chevron_left_rounded),
-        onTap: onTap,
       ),
     );
   }

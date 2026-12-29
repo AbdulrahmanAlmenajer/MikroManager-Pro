@@ -93,31 +93,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => _showBluetoothPrintersDialog(context),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.navyPrimary,
-                    child: Icon(Icons.print_outlined, color: Colors.white),
-                  ),
-                  title: const Text('طابعات النظام والشبكة (A4)'),
-                  subtitle:
-                      const Text('توجيه مباشر لطابعات Wi-Fi أو USB بالنظام'),
-                  trailing: const Icon(Icons.check, color: AppColors.success),
-                  onTap: () => context.push('/print-preview'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.addGreen,
-                    child: Icon(Icons.style_outlined, color: Colors.white),
-                  ),
-                  title: const Text('قوالب وتصميم الكروت'),
-                  subtitle: const Text(
-                      'إدارة القوالب، المقاسات، ورمز QR من المصمم الموحد'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () =>
-                      context.push('/vouchers/generate?isUserManager=true'),
-                ),
               ],
             ),
           ),

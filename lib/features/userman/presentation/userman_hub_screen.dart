@@ -78,6 +78,13 @@ class UsermanHubScreen extends ConsumerWidget {
         color: const Color(0xFF7C3AED),
         onTap: () => context.push('/pdf-archive'),
       ),
+      _HubTile(
+        title: 'فحص واستعلام كرت',
+        subtitle: 'حالة الكرت وتشخيصه',
+        icon: Icons.qr_code_scanner_rounded,
+        color: const Color(0xFF2563EB),
+        onTap: () => context.push('/card-inquiry'),
+      ),
     ];
 
     return Scaffold(

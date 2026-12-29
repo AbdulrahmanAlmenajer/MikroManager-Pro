@@ -110,38 +110,15 @@ class DashboardScreen extends ConsumerWidget {
                     // 4. Section Title: الخدمات
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'الخدمات',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                color: theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => context.push('/active-users'),
-                            icon: const Icon(Icons.wifi_tethering_rounded,
-                                size: 16, color: AppColors.addGreen),
-                            label: const Text('الأكتف (المتصلون)',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.addGreen)),
-                          ),
-                        ],
+                      child: Text(
+                        'الخدمات',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16.5,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1025,10 +1002,10 @@ class DashboardScreen extends ConsumerWidget {
         onTap: () => context.push('/backup'),
       ),
       _ServiceTileData(
-        title: 'فحص واستعلام كرت',
-        icon: Icons.qr_code_scanner_rounded,
-        color: const Color(0xFF0284C7),
-        onTap: () => context.push('/card-inquiry'),
+        title: 'الأكتف (المتصلون)',
+        icon: Icons.wifi_tethering_rounded,
+        color: AppColors.addGreen,
+        onTap: () => context.push('/active-users'),
       ),
       _ServiceTileData(
         title: 'الإرشاد والمساعدة',
